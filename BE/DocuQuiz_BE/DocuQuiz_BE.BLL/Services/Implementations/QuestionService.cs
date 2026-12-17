@@ -1,0 +1,187 @@
+using DocuQuiz_BE.BLL.DTOs.Questions;
+using DocuQuiz_BE.BLL.Exceptions;
+using DocuQuiz_BE.BLL.Services.Helpers;
+using DocuQuiz_BE.BLL.Services.Interfaces;
+using DocuQuiz_BE.DAL.Entities;
+using DocuQuiz_BE.DAL.Repositories.Interfaces;
+
+namespace DocuQuiz_BE.BLL.Services.Implementations;
+
+public class QuestionService : IQuestionService
+{
+    private readonly IDeckRepository _deckRepository;
+    private readonly IQuestionRepository _questionRepository;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public QuestionService(
+        IDeckRepository deckRepository,
+        IQuestionRepository questionRepository,
+        IUnitOfWork unitOfWork)
+    {
+        _deckRepository = deckRepository;
+        _questionRepository = questionRepository;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<IReadOnlyList<QuestionResponse>> GetByDeckIdAsync(
+        Guid deckId,
+        Guid? requesterUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var deck = await _deckRepository.GetByIdAsync(deckId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy bộ đề.");
+
+        if (!deck.IsPublic && deck.OwnerId != requesterUserId)
+        {
+            if (requesterUserId.HasValue)
+            {
+                throw new ForbiddenException("Bạn không có quyền xem câu hỏi của bộ đề riêng tư này.");
+            }
+
+            throw new NotFoundException("Không tìm thấy bộ đề.");
+        }
+
+        var questions = await _questionRepository.GetByDeckIdOrderedAsync(deckId, cancellationToken);
+        return questions.Select(EntityMapper.ToQuestionResponse).ToList();
+    }
+
+    public async Task<QuestionResponse> AddQuestionAsync(
+        Guid ownerId,
+        Guid deckId,
+        QuestionUpsertRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+
+        var orderIndex = request.OrderIndex ?? (await _questionRepository.GetMaxOrderIndexAsync(deckId, cancellationToken) + 1);
+        var question = new Question
+        {
+            Id = Guid.NewGuid(),
+            DeckId = deckId,
+            Content = request.Content.Trim(),
+            OptionsJson = EntityMapper.SerializeOptions(request.Options),
+            CorrectOptionIndex = request.CorrectOptionIndex,
+            Explanation = string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim(),
+            OrderIndex = orderIndex
+        };
+
+        await _questionRepository.AddAsync(question, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return EntityMapper.ToQuestionResponse(question);
+    }
+
+    public async Task<IReadOnlyList<QuestionResponse>> AddBulkQuestionsAsync(
+        Guid ownerId,
+        Guid deckId,
+        BulkCreateQuestionsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+
+        var nextOrder = await _questionRepository.GetMaxOrderIndexAsync(deckId, cancellationToken) + 1;
+        var entities = new List<Question>(request.Questions.Count);
+
+        foreach (var item in request.Questions)
+        {
+            entities.Add(new Question
+            {
+                Id = Guid.NewGuid(),
+                DeckId = deckId,
+                Content = item.Content.Trim(),
+                OptionsJson = EntityMapper.SerializeOptions(item.Options),
+                CorrectOptionIndex = item.CorrectOptionIndex,
+                Explanation = string.IsNullOrWhiteSpace(item.Explanation) ? null : item.Explanation.Trim(),
+                OrderIndex = item.OrderIndex ?? nextOrder++
+            });
+        }
+
+        await _questionRepository.AddRangeAsync(entities, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return entities.OrderBy(q => q.OrderIndex).Select(EntityMapper.ToQuestionResponse).ToList();
+    }
+
+    public async Task<QuestionResponse> UpdateQuestionAsync(
+        Guid ownerId,
+        Guid deckId,
+        Guid questionId,
+        QuestionUpsertRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+
+        var question = await _questionRepository.GetByIdAndDeckIdAsync(questionId, deckId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy câu hỏi trong bộ đề này.");
+
+        question.Content = request.Content.Trim();
+        question.OptionsJson = EntityMapper.SerializeOptions(request.Options);
+        question.CorrectOptionIndex = request.CorrectOptionIndex;
+        question.Explanation = string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim();
+        if (request.OrderIndex.HasValue)
+        {
+            question.OrderIndex = request.OrderIndex.Value;
+        }
+
+        _questionRepository.Update(question);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return EntityMapper.ToQuestionResponse(question);
+    }
+
+    public async Task<IReadOnlyList<QuestionResponse>> ReorderQuestionsAsync(
+        Guid ownerId,
+        Guid deckId,
+        ReorderQuestionsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+
+        var questions = await _questionRepository.GetByDeckIdTrackedAsync(deckId, cancellationToken);
+        if (questions.Count != request.QuestionIds.Count)
+        {
+            throw new BadRequestException($"Danh sách QuestionIds phải chứa đủ toàn bộ {questions.Count} câu hỏi của bộ đề.");
+        }
+
+        var map = questions.ToDictionary(q => q.Id);
+        for (var i = 0; i < request.QuestionIds.Count; i++)
+        {
+            var qId = request.QuestionIds[i];
+            if (!map.TryGetValue(qId, out var q))
+            {
+                throw new BadRequestException($"Câu hỏi với Id '{qId}' không thuộc bộ đề này.");
+            }
+            q.OrderIndex = i;
+        }
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return questions.OrderBy(q => q.OrderIndex).Select(EntityMapper.ToQuestionResponse).ToList();
+    }
+
+    public async Task DeleteQuestionAsync(
+        Guid ownerId,
+        Guid deckId,
+        Guid questionId,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+
+        var question = await _questionRepository.GetByIdAndDeckIdAsync(questionId, deckId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy câu hỏi trong bộ đề này.");
+
+        _questionRepository.Remove(question);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureDeckOwnedByAsync(Guid deckId, Guid ownerId, CancellationToken cancellationToken)
+    {
+        var deck = await _deckRepository.GetByIdAsync(deckId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy bộ đề.");
+
+        if (deck.OwnerId != ownerId)
+        {
+            throw new ForbiddenException("Bạn không có quyền thao tác trên câu hỏi của bộ đề này.");
+        }
+    }
+}

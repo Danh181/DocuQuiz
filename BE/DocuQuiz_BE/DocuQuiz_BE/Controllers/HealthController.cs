@@ -1,62 +1,38 @@
-using DocuQuiz_BE.Data;
+using DocuQuiz_BE.BLL.DTOs.Health;
+using DocuQuiz_BE.BLL.Services.Interfaces;
+using DocuQuiz_BE.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DocuQuiz_BE.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Produces("application/json")]
 public class HealthController : ControllerBase
 {
-    private readonly AppDbContext _dbContext;
-    private readonly IConfiguration _configuration;
+    private readonly IHealthService _healthService;
 
-    public HealthController(AppDbContext dbContext, IConfiguration configuration)
+    public HealthController(IHealthService healthService)
     {
-        _dbContext = dbContext;
-        _configuration = configuration;
+        _healthService = healthService;
     }
 
     [HttpGet]
-    [ProducesResponseType(typeof(HealthCheckResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(HealthCheckResponse), StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<HealthCheckResponse>> Get(CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(ApiResponse<HealthCheckResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<HealthCheckResponse>>> Get(CancellationToken cancellationToken)
     {
-        var connectionString = _configuration.GetConnectionString("DefaultConnection");
-        if (string.IsNullOrWhiteSpace(connectionString))
+        var (isHealthy, response) = await _healthService.CheckHealthAsync(cancellationToken);
+        if (isHealthy)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new HealthCheckResponse(
-                Status: "degraded",
-                Database: "not_configured",
-                TimestampUtc: DateTime.UtcNow));
+            return Ok(new ApiResponse<HealthCheckResponse>(
+                StatusCodes.Status200OK,
+                "Hệ thống hoạt động bình thường.",
+                response));
         }
 
-        try
-        {
-            var canConnect = await _dbContext.Database.CanConnectAsync(cancellationToken);
-            if (canConnect)
-            {
-                return Ok(new HealthCheckResponse(
-                    Status: "ok",
-                    Database: "connected",
-                    TimestampUtc: DateTime.UtcNow));
-            }
-
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new HealthCheckResponse(
-                Status: "degraded",
-                Database: "disconnected",
-                TimestampUtc: DateTime.UtcNow));
-        }
-        catch
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new HealthCheckResponse(
-                Status: "degraded",
-                Database: "error",
-                TimestampUtc: DateTime.UtcNow));
-        }
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, new ApiResponse<HealthCheckResponse>(
+            StatusCodes.Status503ServiceUnavailable,
+            "Không thể kết nối đến cơ sở dữ liệu.",
+            response));
     }
 }
-
-public sealed record HealthCheckResponse(
-    string Status,
-    string Database,
-    DateTime TimestampUtc);

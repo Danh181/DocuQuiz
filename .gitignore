@@ -9,6 +9,7 @@
 *.suo
 *.cache
 .vs/
+appsettings.json
 appsettings.Development.json
 appsettings.Local.json
 appsettings.json

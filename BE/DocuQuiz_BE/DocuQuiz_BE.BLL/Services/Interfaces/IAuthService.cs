@@ -1,0 +1,14 @@
+using DocuQuiz_BE.BLL.DTOs.Auth;
+
+namespace DocuQuiz_BE.BLL.Services.Interfaces;
+
+public interface IAuthService
+{
+    Task<UserProfileResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
+    Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default);
+    Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default);
+    Task<TokenIdentityResult?> ResolveTokenIdentityAsync(string email, CancellationToken cancellationToken = default);
+    Task<UserProfileResponse> GetMeAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<UserProfileResponse> UpdateProfileAsync(Guid userId, UpdateProfileRequest request, CancellationToken cancellationToken = default);
+    Task ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
+}
