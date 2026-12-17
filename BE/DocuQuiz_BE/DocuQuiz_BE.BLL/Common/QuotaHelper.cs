@@ -10,6 +10,12 @@ public static class QuotaHelper
     public static DateOnly GetTodayVietnamDate()
         => DateOnly.FromDateTime(DateTime.UtcNow.Add(VietnamOffset));
 
+    public static DateTime GetStartOfTodayVietnamUtc()
+    {
+        var todayVn = GetTodayVietnamDate().ToDateTime(TimeOnly.MinValue);
+        return DateTime.SpecifyKind(todayVn.Subtract(VietnamOffset), DateTimeKind.Utc);
+    }
+
     public static DateTime GetNextResetUtc()
     {
         var tomorrowVn = GetTodayVietnamDate().AddDays(1).ToDateTime(TimeOnly.MinValue);

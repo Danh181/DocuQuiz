@@ -6,6 +6,13 @@ public enum UserRole
     Admin
 }
 
+public enum UserStatus
+{
+    Active,
+    Locked,
+    Deleted
+}
+
 public enum DeckSourceType
 {
     Manual,
@@ -19,4 +26,20 @@ public enum PaymentOrderStatus
     Pending,
     Paid,
     Expired
+}
+
+public enum DeckReportReason
+{
+    Spam,
+    InappropriateContent,
+    CopyrightViolation,
+    IncorrectAnswers,
+    Other
+}
+
+public enum DeckReportStatus
+{
+    Pending,
+    Dismissed,
+    Resolved
 }

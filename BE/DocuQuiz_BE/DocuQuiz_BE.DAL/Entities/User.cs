@@ -7,6 +7,7 @@ public class User
     public string PasswordHash { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public UserRole Role { get; set; } = UserRole.User;
+    public UserStatus Status { get; set; } = UserStatus.Active;
     public int DailyFreeUsed { get; set; }
     public DateOnly LastFreeResetDate { get; set; }
     public int PaidCredits { get; set; }

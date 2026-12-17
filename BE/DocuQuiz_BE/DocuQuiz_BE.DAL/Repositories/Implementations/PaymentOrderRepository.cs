@@ -22,6 +22,12 @@ public class PaymentOrderRepository : GenericRepository<PaymentOrder>, IPaymentO
     public Task<bool> OrderCodeExistsAsync(string orderCode, CancellationToken cancellationToken = default)
         => DbSet.AnyAsync(p => p.OrderCode == orderCode, cancellationToken);
 
+    public Task<int> ExpirePendingOrdersBeforeAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
+        => DbSet.Where(p => p.Status == PaymentOrderStatus.Pending && p.CreatedAt <= cutoffUtc)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(p => p.Status, PaymentOrderStatus.Expired),
+                cancellationToken);
+
     public async Task<(IReadOnlyList<PaymentOrder> Items, int TotalCount)> GetPagedByUserIdAsync(
         Guid userId,
         int page,
@@ -39,4 +45,43 @@ public class PaymentOrderRepository : GenericRepository<PaymentOrder>, IPaymentO
 
         return (items, totalCount);
     }
+
+    public async Task<(IReadOnlyList<PaymentOrder> Items, int TotalCount)> GetPagedForAdminAsync(
+        string? search,
+        PaymentOrderStatus? status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = DbSet.AsNoTracking()
+            .Include(p => p.User)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = $"%{EscapeLikePattern(search.Trim())}%";
+            query = query.Where(p =>
+                EF.Functions.ILike(p.OrderCode, pattern, "\\") ||
+                EF.Functions.ILike(p.User.Email, pattern, "\\") ||
+                EF.Functions.ILike(p.User.DisplayName, pattern, "\\"));
+        }
+
+        if (status.HasValue)
+        {
+            query = query.Where(p => p.Status == status.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var items = await query
+            .OrderByDescending(p => p.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+
+    private static string EscapeLikePattern(string input)
+        => input.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 }

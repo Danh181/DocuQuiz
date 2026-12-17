@@ -95,7 +95,7 @@ public sealed class ExploreQueryRequest
 
     public DeckSourceType? SourceType { get; set; }
 
-    [RegularExpression("^(newest|oldest|mostQuestions)$", ErrorMessage = "SortBy chỉ chấp nhận: newest, oldest, mostQuestions.")]
+    [RegularExpression("^(newest|oldest|mostQuestions|topRated)$", ErrorMessage = "SortBy chỉ chấp nhận: newest, oldest, mostQuestions, topRated.")]
     public string SortBy { get; set; } = "newest";
 
     [Range(1, 10000, ErrorMessage = "Số trang phải từ 1 trở lên.")]
@@ -115,6 +115,8 @@ public sealed record DeckSummaryResponse(
     bool IsPublic,
     string ShareSlug,
     int QuestionCount,
+    double AverageRating,
+    int RatingCount,
     DateTime CreatedAt);
 
 public sealed record DeckDetailResponse(
@@ -127,5 +129,7 @@ public sealed record DeckDetailResponse(
     bool IsPublic,
     string ShareSlug,
     int QuestionCount,
+    double AverageRating,
+    int RatingCount,
     DateTime CreatedAt,
     IReadOnlyList<QuestionResponse> Questions);

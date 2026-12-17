@@ -18,11 +18,16 @@ public sealed class GeminiOptions
     public int TimeoutSeconds { get; set; } = 90;
 }
 
-public sealed class SePayOptions
+public sealed class VnPayOptions
 {
-    public const string SectionName = "SePay";
-    public string WebhookApiKey { get; set; } = string.Empty;
-    public string BankCode { get; set; } = string.Empty;
-    public string BankAccountNumber { get; set; } = string.Empty;
-    public string BankAccountName { get; set; } = string.Empty;
+    public const string SectionName = "VnPay";
+    public string TmnCode { get; set; } = string.Empty;
+    public string HashSecret { get; set; } = string.Empty;
+    public string BaseUrl { get; set; } = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
+    public string ReturnUrl { get; set; } = "http://localhost:3000/payment/vnpay-return";
+    public string Version { get; set; } = "2.1.0";
+    public string Command { get; set; } = "pay";
+    public string CurrCode { get; set; } = "VND";
+    public string Locale { get; set; } = "vn";
+    public string OrderType { get; set; } = "other";
 }

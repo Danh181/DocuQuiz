@@ -15,12 +15,14 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
         => DbSet.AsNoTracking()
             .Include(d => d.Owner)
             .Include(d => d.Questions.OrderBy(q => q.OrderIndex))
+            .Include(d => d.Ratings)
             .FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
 
     public Task<Deck?> GetByShareSlugWithDetailsAsync(string shareSlug, CancellationToken cancellationToken = default)
         => DbSet.AsNoTracking()
             .Include(d => d.Owner)
             .Include(d => d.Questions.OrderBy(q => q.OrderIndex))
+            .Include(d => d.Ratings)
             .FirstOrDefaultAsync(d => d.ShareSlug == shareSlug, cancellationToken);
 
     public Task<bool> ShareSlugExistsAsync(string shareSlug, CancellationToken cancellationToken = default)
@@ -64,7 +66,9 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
             .Select(d => new DeckSummaryProjection(
                 d,
                 d.Owner.DisplayName,
-                d.Questions.Count))
+                d.Questions.Count,
+                d.Ratings.Any() ? Math.Round(d.Ratings.Average(r => (double)r.Stars), 2) : 0.0,
+                d.Ratings.Count))
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);
@@ -78,7 +82,8 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = DbSet.AsNoTracking().Where(d => d.IsPublic);
+        var query = DbSet.AsNoTracking()
+            .Where(d => d.IsPublic && d.Owner.Status == UserStatus.Active && d.Questions.Any());
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -99,6 +104,10 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
         {
             "oldest" => query.OrderBy(d => d.CreatedAt),
             "mostquestions" => query.OrderByDescending(d => d.Questions.Count).ThenByDescending(d => d.CreatedAt),
+            "toprated" => query
+                .OrderByDescending(d => d.Ratings.Any() ? d.Ratings.Average(r => (double)r.Stars) : 0.0)
+                .ThenByDescending(d => d.Ratings.Count)
+                .ThenByDescending(d => d.CreatedAt),
             _ => query.OrderByDescending(d => d.CreatedAt)
         };
 
@@ -108,7 +117,9 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
             .Select(d => new DeckSummaryProjection(
                 d,
                 d.Owner.DisplayName,
-                d.Questions.Count))
+                d.Questions.Count,
+                d.Ratings.Any() ? Math.Round(d.Ratings.Average(r => (double)r.Stars), 2) : 0.0,
+                d.Ratings.Count))
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);

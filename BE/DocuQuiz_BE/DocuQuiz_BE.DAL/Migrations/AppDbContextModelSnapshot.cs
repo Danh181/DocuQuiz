@@ -22,6 +22,98 @@ namespace DocuQuiz_BE.DAL.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.CreditPackage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AmountVnd")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Credits")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("IsActive", "DisplayOrder");
+
+                    b.ToTable("credit_packages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_credit_packages_AmountVnd", "\"AmountVnd\" >= 1000");
+
+                            t.HasCheckConstraint("CK_credit_packages_Credits", "\"Credits\" > 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111101"),
+                            AmountVnd = 20000L,
+                            Code = "STARTER",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Credits = 20,
+                            Description = "20 lượt tạo Quiz AI vĩnh viễn không hết hạn.",
+                            DisplayOrder = 1,
+                            IsActive = true,
+                            Name = "Gói Starter"
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111102"),
+                            AmountVnd = 45000L,
+                            Code = "STANDARD",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Credits = 50,
+                            Description = "50 lượt tạo Quiz AI vĩnh viễn (tiết kiệm 10%).",
+                            DisplayOrder = 2,
+                            IsActive = true,
+                            Name = "Gói Standard"
+                        },
+                        new
+                        {
+                            Id = new Guid("11111111-1111-1111-1111-111111111103"),
+                            AmountVnd = 120000L,
+                            Code = "PRO",
+                            CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Credits = 150,
+                            Description = "150 lượt tạo Quiz AI vĩnh viễn (tiết kiệm 20%).",
+                            DisplayOrder = 3,
+                            IsActive = true,
+                            Name = "Gói Pro"
+                        });
+                });
+
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.Deck", b =>
                 {
                     b.Property<Guid>("Id")
@@ -66,6 +158,92 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("decks", (string)null);
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckRating", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DeckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeckId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("DeckId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("deck_ratings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_deck_ratings_Stars", "\"Stars\" >= 1 AND \"Stars\" <= 5");
+                        });
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DeckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByAdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Pending");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReporterId");
+
+                    b.HasIndex("ReviewedByAdminId");
+
+                    b.HasIndex("DeckId", "ReporterId")
+                        .IsUnique();
+
+                    b.HasIndex("DeckId", "Status");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("deck_reports", (string)null);
                 });
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DocumentCache", b =>
@@ -243,10 +421,19 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Active");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("Status");
 
                     b.ToTable("users", (string)null);
                 });
@@ -260,6 +447,51 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckRating", b =>
+                {
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.Deck", "Deck")
+                        .WithMany("Ratings")
+                        .HasForeignKey("DeckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Deck");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckReport", b =>
+                {
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.Deck", "Deck")
+                        .WithMany("Reports")
+                        .HasForeignKey("DeckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.User", "Reporter")
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.User", "ReviewedByAdmin")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByAdminId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Deck");
+
+                    b.Navigation("Reporter");
+
+                    b.Navigation("ReviewedByAdmin");
                 });
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.PaymentOrder", b =>
@@ -298,6 +530,10 @@ namespace DocuQuiz_BE.DAL.Migrations
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.Deck", b =>
                 {
                     b.Navigation("Questions");
+
+                    b.Navigation("Ratings");
+
+                    b.Navigation("Reports");
                 });
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.User", b =>

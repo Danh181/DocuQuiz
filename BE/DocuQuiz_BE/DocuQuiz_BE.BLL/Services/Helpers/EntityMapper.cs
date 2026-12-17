@@ -56,6 +56,8 @@ public static class EntityMapper
             projection.Deck.IsPublic,
             projection.Deck.ShareSlug,
             projection.QuestionCount,
+            projection.AverageRating,
+            projection.RatingCount,
             projection.Deck.CreatedAt);
 
     public static DeckDetailResponse ToDeckDetail(Deck deck, string? ownerDisplayNameOverride = null)
@@ -64,6 +66,11 @@ public static class EntityMapper
             .OrderBy(q => q.OrderIndex)
             .Select(ToQuestionResponse)
             .ToList();
+
+        var ratingCount = deck.Ratings?.Count ?? 0;
+        var averageRating = ratingCount > 0
+            ? Math.Round(deck.Ratings!.Average(r => (double)r.Stars), 2)
+            : 0.0;
 
         return new DeckDetailResponse(
             deck.Id,
@@ -75,6 +82,8 @@ public static class EntityMapper
             deck.IsPublic,
             deck.ShareSlug,
             questions.Count,
+            averageRating,
+            ratingCount,
             deck.CreatedAt,
             questions);
     }

@@ -22,6 +22,10 @@ public static class DependencyInjection
         services.AddScoped<IDocumentCacheRepository, DocumentCacheRepository>();
         services.AddScoped<IPaymentOrderRepository, PaymentOrderRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IDeckReportRepository, DeckReportRepository>();
+        services.AddScoped<IDeckRatingRepository, DeckRatingRepository>();
+        services.AddScoped<ICreditPackageRepository, CreditPackageRepository>();
+        services.AddScoped<IAdminDashboardRepository, AdminDashboardRepository>();
 
         return services;
     }

@@ -101,6 +101,11 @@ public class DeckService : IDeckService
 
         var title = request.Title.Trim();
         var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        if (request.IsPublic)
+        {
+            ContentModerationHelper.ValidatePublicContent(title, description);
+        }
+
         var shareSlug = await GenerateUniqueShareSlugAsync(title, cancellationToken);
 
         var deck = new Deck
@@ -162,8 +167,15 @@ public class DeckService : IDeckService
             throw new ForbiddenException("Bạn không có quyền chỉnh sửa bộ đề này.");
         }
 
-        deck.Title = request.Title.Trim();
-        deck.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        var title = request.Title.Trim();
+        var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        if (request.IsPublic)
+        {
+            ContentModerationHelper.ValidatePublicContent(title, description);
+        }
+
+        deck.Title = title;
+        deck.Description = description;
         deck.IsPublic = request.IsPublic;
 
         _deckRepository.Update(deck);
@@ -189,12 +201,20 @@ public class DeckService : IDeckService
             throw new ForbiddenException("Bạn không có quyền thay đổi trạng thái chia sẻ của bộ đề này.");
         }
 
+        if (request.IsPublic)
+        {
+            ContentModerationHelper.ValidatePublicContent(deck.Title, deck.Description);
+        }
+
         deck.IsPublic = request.IsPublic;
         _deckRepository.Update(deck);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var updated = await _deckRepository.GetByIdWithDetailsAsync(deckId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy bộ đề.");
+
+        var ratingCount = updated.Ratings.Count;
+        var averageRating = ratingCount > 0 ? Math.Round(updated.Ratings.Average(r => (double)r.Stars), 2) : 0.0;
 
         return new DeckSummaryResponse(
             updated.Id,
@@ -206,6 +226,8 @@ public class DeckService : IDeckService
             updated.IsPublic,
             updated.ShareSlug,
             updated.Questions.Count,
+            averageRating,
+            ratingCount,
             updated.CreatedAt);
     }
 

@@ -78,6 +78,16 @@ public class AuthService : IAuthService
             throw new UnauthorizedException("Email hoặc mật khẩu không chính xác.");
         }
 
+        if (user.Status == UserStatus.Locked)
+        {
+            throw new ForbiddenException("Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.");
+        }
+
+        if (user.Status == UserStatus.Deleted)
+        {
+            throw new UnauthorizedException("Tài khoản không tồn tại hoặc đã bị xóa.");
+        }
+
         var accessToken = GenerateAccessToken(user);
         var (rawRefreshToken, refreshTokenEntity) = CreateRefreshTokenEntity(user.Id);
 
@@ -103,6 +113,11 @@ public class AuthService : IAuthService
             throw new UnauthorizedException("Refresh token không hợp lệ hoặc đã hết hạn.");
         }
 
+        if (storedToken.User.Status != UserStatus.Active)
+        {
+            throw new ForbiddenException("Tài khoản đã bị khóa hoặc xóa, không thể làm mới token.");
+        }
+
         var user = storedToken.User;
         var newAccessToken = GenerateAccessToken(user);
         var (newRawRefreshToken, newRefreshTokenEntity) = CreateRefreshTokenEntity(user.Id);
@@ -118,6 +133,34 @@ public class AuthService : IAuthService
         return new AuthResponse(newAccessToken, newRawRefreshToken);
     }
 
+    public async Task LogoutAsync(Guid userId, RefreshTokenRequest request, CancellationToken cancellationToken = default)
+    {
+        var rawToken = request.RefreshToken.Trim();
+        if (string.IsNullOrWhiteSpace(rawToken))
+        {
+            return;
+        }
+
+        var tokenHash = HashToken(rawToken);
+        var storedToken = await _refreshTokenRepository.GetByTokenHashWithUserAsync(tokenHash, cancellationToken);
+        if (storedToken is null)
+        {
+            return;
+        }
+
+        if (storedToken.UserId != userId)
+        {
+            throw new ForbiddenException("Bạn không có quyền thu hồi refresh token này.");
+        }
+
+        if (!storedToken.RevokedAtUtc.HasValue)
+        {
+            storedToken.RevokedAtUtc = DateTime.UtcNow;
+            _refreshTokenRepository.Update(storedToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     public async Task<TokenIdentityResult?> ResolveTokenIdentityAsync(string email, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(email))
@@ -127,7 +170,9 @@ public class AuthService : IAuthService
 
         var normalizedEmail = email.Trim().ToLowerInvariant();
         var user = await _userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
-        return user is null ? null : new TokenIdentityResult(user.Id, user.Role);
+        return user is null || user.Status != UserStatus.Active
+            ? null
+            : new TokenIdentityResult(user.Id, user.Role);
     }
 
     public async Task<UserProfileResponse> GetMeAsync(Guid userId, CancellationToken cancellationToken = default)

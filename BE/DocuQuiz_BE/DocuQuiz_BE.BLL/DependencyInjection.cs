@@ -18,7 +18,7 @@ public static class DependencyInjection
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<GeminiOptions>(configuration.GetSection(GeminiOptions.SectionName));
-        services.Configure<SePayOptions>(configuration.GetSection(SePayOptions.SectionName));
+        services.Configure<VnPayOptions>(configuration.GetSection(VnPayOptions.SectionName));
 
         services.AddHttpClient(GeminiApiClient.HttpClientName);
 
@@ -28,10 +28,15 @@ public static class DependencyInjection
 
         services.AddScoped<IGeminiApiClient, GeminiApiClient>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
         services.AddScoped<IDeckService, DeckService>();
         services.AddScoped<IQuestionService, QuestionService>();
         services.AddScoped<IAiQuizService, AiQuizService>();
         services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<ICreditPackageService, CreditPackageService>();
+        services.AddScoped<IModerationService, ModerationService>();
+        services.AddScoped<IRatingService, RatingService>();
+        services.AddScoped<IAdminDashboardService, AdminDashboardService>();
 
         return services;
     }

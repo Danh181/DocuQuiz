@@ -62,6 +62,20 @@ public class AuthController : ControllerBase
             result.RefreshToken));
     }
 
+    [HttpPost("logout")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse>> Logout(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = User.GetRequiredUserId();
+        await _authService.LogoutAsync(userId, request, cancellationToken);
+        return Ok(new ApiResponse(
+            StatusCodes.Status200OK,
+            "Đăng xuất thành công."));
+    }
+
     [HttpGet("me")]
     [Authorize]
     [ProducesResponseType(typeof(ApiResponse<UserProfileResponse>), StatusCodes.Status200OK)]

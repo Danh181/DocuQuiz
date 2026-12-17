@@ -2,7 +2,12 @@ using DocuQuiz_BE.DAL.Entities;
 
 namespace DocuQuiz_BE.DAL.Repositories.Interfaces;
 
-public sealed record DeckSummaryProjection(Deck Deck, string OwnerDisplayName, int QuestionCount);
+public sealed record DeckSummaryProjection(
+    Deck Deck,
+    string OwnerDisplayName,
+    int QuestionCount,
+    double AverageRating,
+    int RatingCount);
 
 public interface IDeckRepository : IGenericRepository<Deck>
 {

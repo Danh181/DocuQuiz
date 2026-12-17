@@ -90,7 +90,7 @@ public class AiQuizService : IAiQuizService
         ParseDocWithKeyCommand command,
         CancellationToken cancellationToken = default)
     {
-        ValidateDeckMetadata(command.Title, command.Description);
+        ValidateDeckMetadata(command.Title, command.Description, command.IsPublic);
         if (command.MaxQuestions is < 5 or > 50)
         {
             throw new BadRequestException("MaxQuestions phải nằm trong khoảng từ 5 đến 50.");
@@ -118,7 +118,7 @@ public class AiQuizService : IAiQuizService
         GenerateFromRawDocCommand command,
         CancellationToken cancellationToken = default)
     {
-        ValidateDeckMetadata(command.Title, command.Description);
+        ValidateDeckMetadata(command.Title, command.Description, command.IsPublic);
         ValidateGenerationParams(command.QuestionCount, 5, 40, command.Difficulty, command.Language);
 
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
@@ -148,7 +148,7 @@ public class AiQuizService : IAiQuizService
         GenerateFromImagesCommand command,
         CancellationToken cancellationToken = default)
     {
-        ValidateDeckMetadata(command.Title, command.Description);
+        ValidateDeckMetadata(command.Title, command.Description, command.IsPublic);
         ValidateGenerationParams(command.QuestionCount, 5, 30, command.Difficulty, command.Language);
 
         var validatedImages = DocumentParser.ValidateImageFiles(command.Images);
@@ -302,7 +302,7 @@ public class AiQuizService : IAiQuizService
         return $"{SlugHelper.GenerateRandomToken(12)}-{Guid.NewGuid():N}"[..32];
     }
 
-    private static void ValidateDeckMetadata(string title, string? description)
+    private static void ValidateDeckMetadata(string title, string? description, bool isPublic = false)
     {
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 255)
         {
@@ -312,6 +312,11 @@ public class AiQuizService : IAiQuizService
         if (description is not null && description.Trim().Length > 2000)
         {
             throw new BadRequestException("Mô tả bộ đề tối đa 2000 ký tự.");
+        }
+
+        if (isPublic)
+        {
+            ContentModerationHelper.ValidatePublicContent(title, description);
         }
     }
 

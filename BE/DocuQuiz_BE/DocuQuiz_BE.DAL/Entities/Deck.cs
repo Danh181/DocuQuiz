@@ -13,4 +13,6 @@ public class Deck
 
     public User Owner { get; set; } = null!;
     public ICollection<Question> Questions { get; set; } = new List<Question>();
+    public ICollection<DeckReport> Reports { get; set; } = new List<DeckReport>();
+    public ICollection<DeckRating> Ratings { get; set; } = new List<DeckRating>();
 }

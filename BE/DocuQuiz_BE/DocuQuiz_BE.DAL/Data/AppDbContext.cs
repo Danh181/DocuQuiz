@@ -15,6 +15,9 @@ public class AppDbContext : DbContext
     public DbSet<DocumentCache> DocumentCaches => Set<DocumentCache>();
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<DeckReport> DeckReports => Set<DeckReport>();
+    public DbSet<DeckRating> DeckRatings => Set<DeckRating>();
+    public DbSet<CreditPackage> CreditPackages => Set<CreditPackage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,6 +45,12 @@ public class AppDbContext : DbContext
                 .HasMaxLength(32)
                 .IsRequired();
 
+            entity.Property(u => u.Status)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .HasDefaultValue(UserStatus.Active)
+                .IsRequired();
+
             entity.Property(u => u.DailyFreeUsed)
                 .HasDefaultValue(0);
 
@@ -50,6 +59,8 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(u => u.Email)
                 .IsUnique();
+
+            entity.HasIndex(u => u.Status);
         });
 
         modelBuilder.Entity<Deck>(entity =>
@@ -162,6 +173,144 @@ public class AppDbContext : DbContext
                 .WithMany(u => u.RefreshTokens)
                 .HasForeignKey(r => r.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeckReport>(entity =>
+        {
+            entity.ToTable("deck_reports");
+            entity.HasKey(r => r.Id);
+
+            entity.Property(r => r.Reason)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(r => r.Details)
+                .HasMaxLength(500);
+
+            entity.Property(r => r.Status)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .HasDefaultValue(DeckReportStatus.Pending)
+                .IsRequired();
+
+            entity.HasIndex(r => new { r.DeckId, r.ReporterId })
+                .IsUnique();
+
+            entity.HasIndex(r => new { r.DeckId, r.Status });
+            entity.HasIndex(r => new { r.Status, r.CreatedAt });
+
+            entity.HasOne(r => r.Deck)
+                .WithMany(d => d.Reports)
+                .HasForeignKey(r => r.DeckId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.Reporter)
+                .WithMany()
+                .HasForeignKey(r => r.ReporterId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.ReviewedByAdmin)
+                .WithMany()
+                .HasForeignKey(r => r.ReviewedByAdminId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<DeckRating>(entity =>
+        {
+            entity.ToTable("deck_ratings", t =>
+                t.HasCheckConstraint("CK_deck_ratings_Stars", "\"Stars\" >= 1 AND \"Stars\" <= 5"));
+            entity.HasKey(r => r.Id);
+
+            entity.Property(r => r.Stars)
+                .IsRequired();
+
+            entity.HasIndex(r => new { r.DeckId, r.UserId })
+                .IsUnique();
+
+            entity.HasIndex(r => r.DeckId);
+
+            entity.HasOne(r => r.Deck)
+                .WithMany(d => d.Ratings)
+                .HasForeignKey(r => r.DeckId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CreditPackage>(entity =>
+        {
+            entity.ToTable("credit_packages", t =>
+            {
+                t.HasCheckConstraint("CK_credit_packages_Credits", "\"Credits\" > 0");
+                t.HasCheckConstraint("CK_credit_packages_AmountVnd", "\"AmountVnd\" >= 1000");
+            });
+
+            entity.HasKey(p => p.Id);
+
+            entity.Property(p => p.Code)
+                .IsRequired()
+                .HasMaxLength(32);
+
+            entity.Property(p => p.Name)
+                .IsRequired()
+                .HasMaxLength(100);
+
+            entity.Property(p => p.Description)
+                .HasMaxLength(500);
+
+            entity.Property(p => p.IsActive)
+                .HasDefaultValue(true);
+
+            entity.Property(p => p.DisplayOrder)
+                .HasDefaultValue(0);
+
+            entity.HasIndex(p => p.Code)
+                .IsUnique();
+
+            entity.HasIndex(p => new { p.IsActive, p.DisplayOrder });
+
+            var seededAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            entity.HasData(
+                new CreditPackage
+                {
+                    Id = Guid.Parse("11111111-1111-1111-1111-111111111101"),
+                    Code = "STARTER",
+                    Name = "Gói Starter",
+                    Credits = 20,
+                    AmountVnd = 20_000,
+                    Description = "20 lượt tạo Quiz AI vĩnh viễn không hết hạn.",
+                    IsActive = true,
+                    DisplayOrder = 1,
+                    CreatedAt = seededAt
+                },
+                new CreditPackage
+                {
+                    Id = Guid.Parse("11111111-1111-1111-1111-111111111102"),
+                    Code = "STANDARD",
+                    Name = "Gói Standard",
+                    Credits = 50,
+                    AmountVnd = 45_000,
+                    Description = "50 lượt tạo Quiz AI vĩnh viễn (tiết kiệm 10%).",
+                    IsActive = true,
+                    DisplayOrder = 2,
+                    CreatedAt = seededAt
+                },
+                new CreditPackage
+                {
+                    Id = Guid.Parse("11111111-1111-1111-1111-111111111103"),
+                    Code = "PRO",
+                    Name = "Gói Pro",
+                    Credits = 150,
+                    AmountVnd = 120_000,
+                    Description = "150 lượt tạo Quiz AI vĩnh viễn (tiết kiệm 20%).",
+                    IsActive = true,
+                    DisplayOrder = 3,
+                    CreatedAt = seededAt
+                });
         });
     }
 }
