@@ -24,7 +24,7 @@ public class AiQuizController : ControllerBase
 
     [HttpPost("scan-toc")]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(25 * 1024 * 1024)]
+    [RequestSizeLimit(35 * 1024 * 1024)]
     [ProducesResponseType(typeof(ApiResponse<TocScanResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<TocScanResponse>>> ScanToc(
         [FromForm] ScanTocFormRequest request,
@@ -40,7 +40,7 @@ public class AiQuizController : ControllerBase
 
     [HttpPost("parse-doc-with-key")]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(25 * 1024 * 1024)]
+    [RequestSizeLimit(35 * 1024 * 1024)]
     [ProducesResponseType(typeof(ApiResponse<AiGenerateResultResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<AiGenerateResultResponse>>> ParseDocWithKey(
         [FromForm] ParseDocWithKeyFormRequest request,
@@ -67,7 +67,7 @@ public class AiQuizController : ControllerBase
 
     [HttpPost("generate-from-raw-doc")]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(25 * 1024 * 1024)]
+    [RequestSizeLimit(35 * 1024 * 1024)]
     [ProducesResponseType(typeof(ApiResponse<AiGenerateResultResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<AiGenerateResultResponse>>> GenerateFromRawDoc(
         [FromForm] GenerateFromRawDocFormRequest request,

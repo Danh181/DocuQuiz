@@ -54,13 +54,15 @@ public class QuestionService : IQuestionService
         var deck = await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
 
         var orderIndex = request.OrderIndex ?? (await _questionRepository.GetMaxOrderIndexAsync(deckId, cancellationToken) + 1);
+        var correctIndices = request.GetResolvedCorrectIndices();
         var question = new Question
         {
             Id = Guid.NewGuid(),
             DeckId = deckId,
             Content = request.Content.Trim(),
             OptionsJson = EntityMapper.SerializeOptions(request.Options),
-            CorrectOptionIndex = request.CorrectOptionIndex,
+            CorrectOptionIndex = correctIndices[0],
+            CorrectOptionIndicesJson = EntityMapper.SerializeCorrectIndices(correctIndices),
             Explanation = string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim(),
             SourceReference = string.IsNullOrWhiteSpace(request.SourceReference) ? null : request.SourceReference.Trim(),
             OrderIndex = orderIndex
@@ -85,13 +87,15 @@ public class QuestionService : IQuestionService
 
         foreach (var item in request.Questions)
         {
+            var correctIndices = item.GetResolvedCorrectIndices();
             entities.Add(new Question
             {
                 Id = Guid.NewGuid(),
                 DeckId = deckId,
                 Content = item.Content.Trim(),
                 OptionsJson = EntityMapper.SerializeOptions(item.Options),
-                CorrectOptionIndex = item.CorrectOptionIndex,
+                CorrectOptionIndex = correctIndices[0],
+                CorrectOptionIndicesJson = EntityMapper.SerializeCorrectIndices(correctIndices),
                 Explanation = string.IsNullOrWhiteSpace(item.Explanation) ? null : item.Explanation.Trim(),
                 SourceReference = string.IsNullOrWhiteSpace(item.SourceReference) ? null : item.SourceReference.Trim(),
                 OrderIndex = item.OrderIndex ?? nextOrder++
@@ -116,9 +120,11 @@ public class QuestionService : IQuestionService
         var question = await _questionRepository.GetByIdAndDeckIdAsync(questionId, deckId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy câu hỏi trong bộ đề này.");
 
+        var correctIndices = request.GetResolvedCorrectIndices();
         question.Content = request.Content.Trim();
         question.OptionsJson = EntityMapper.SerializeOptions(request.Options);
-        question.CorrectOptionIndex = request.CorrectOptionIndex;
+        question.CorrectOptionIndex = correctIndices[0];
+        question.CorrectOptionIndicesJson = EntityMapper.SerializeCorrectIndices(correctIndices);
         question.Explanation = string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim();
         question.SourceReference = string.IsNullOrWhiteSpace(request.SourceReference) ? null : request.SourceReference.Trim();
         if (request.OrderIndex.HasValue)

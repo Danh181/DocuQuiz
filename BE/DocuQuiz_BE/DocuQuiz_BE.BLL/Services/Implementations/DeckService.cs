@@ -128,13 +128,15 @@ public class DeckService : IDeckService
             for (var i = 0; i < request.Questions.Count; i++)
             {
                 var q = request.Questions[i];
+                var correctIndices = q.GetResolvedCorrectIndices();
                 questions.Add(new Question
                 {
                     Id = Guid.NewGuid(),
                     DeckId = deck.Id,
                     Content = q.Content.Trim(),
                     OptionsJson = EntityMapper.SerializeOptions(q.Options),
-                    CorrectOptionIndex = q.CorrectOptionIndex,
+                    CorrectOptionIndex = correctIndices[0],
+                    CorrectOptionIndicesJson = EntityMapper.SerializeCorrectIndices(correctIndices),
                     Explanation = string.IsNullOrWhiteSpace(q.Explanation) ? null : q.Explanation.Trim(),
                     SourceReference = string.IsNullOrWhiteSpace(q.SourceReference) ? null : q.SourceReference.Trim(),
                     OrderIndex = q.OrderIndex ?? i

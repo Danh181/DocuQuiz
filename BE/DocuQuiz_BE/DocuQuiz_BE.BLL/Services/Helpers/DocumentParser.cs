@@ -54,11 +54,13 @@ public sealed record TocProbeResult(
 
 public static partial class DocumentParser
 {
-    public const long MaxDocumentBytes = 20L * 1024 * 1024;    // 20 MB upload limit
+    public const long MaxDocumentBytes = 30L * 1024 * 1024;    // 30 MB upload limit
     public const long MaxImageBytes = 5L * 1024 * 1024;        // 5 MB per image
     public const long MaxGeminiInlineBytes = 18L * 1024 * 1024; // 18 MB safe cap under Gemini 20 MB inline limit
     public const long MaxTocProbeBytes = 14L * 1024 * 1024;    // 14 MB cap for TOC probe mini-PDF
     public const int MaxImagesPerRequest = 10;
+    public const int MaxRawDocPageSpan = 200;
+    public const int MaxPagesPerAiBatch = 40;
     private const int MaxPromptChars = 60_000;
     private const int MinAvgLettersForTextPdf = 80;
 
@@ -173,14 +175,160 @@ public static partial class DocumentParser
             throw new BadRequestException("Khoảng trang không hợp lệ (StartPage >= 1 và EndPage >= StartPage).");
         }
 
-        if (endPage - startPage + 1 > 50)
+        if (endPage - startPage + 1 > MaxRawDocPageSpan)
         {
-            throw new BadRequestException("Chỉ được chọn tối đa 50 trang mỗi lượt để đảm bảo chất lượng câu hỏi.");
+            throw new BadRequestException($"Chỉ được chọn tối đa {MaxRawDocPageSpan} trang mỗi lượt để đảm bảo chất lượng câu hỏi.");
         }
 
         return ext == ".pdf"
             ? ExtractPdfPageRangeContent(file.Content, startPage, endPage)
             : ExtractDocxSectionRangeContent(file.Content, startPage, endPage);
+    }
+
+    public static IReadOnlyList<ExtractedDocumentContent> ExtractPageRangeBatches(
+        UploadedFileData file,
+        int startPage,
+        int endPage,
+        int desiredQuestionBatchCount)
+    {
+        var ext = ValidateDocumentFile(file);
+        if (startPage < 1 || endPage < startPage)
+        {
+            throw new BadRequestException("Khoảng trang không hợp lệ (StartPage >= 1 và EndPage >= StartPage).");
+        }
+
+        if (endPage - startPage + 1 > MaxRawDocPageSpan)
+        {
+            throw new BadRequestException($"Chỉ được chọn tối đa {MaxRawDocPageSpan} trang mỗi lượt để đảm bảo chất lượng câu hỏi.");
+        }
+
+        if (ext == ".docx")
+        {
+            var singleDocx = ExtractDocxSectionRangeContent(file.Content, startPage, endPage);
+            if (singleDocx.Kind != DocumentContentKind.TextBased || desiredQuestionBatchCount <= 1)
+            {
+                return [singleDocx];
+            }
+
+            var docxSpan = singleDocx.EndPage - singleDocx.StartPage + 1;
+            var docxBatches = Math.Min(desiredQuestionBatchCount, Math.Max(1, docxSpan));
+            if (docxBatches <= 1)
+            {
+                return [singleDocx];
+            }
+
+            return SplitRangeEvenly(singleDocx.StartPage, singleDocx.EndPage, docxBatches)
+                .Select(r => ExtractDocxSectionRangeContent(file.Content, r.Start, r.End))
+                .ToList();
+        }
+
+        // PDF: determine actual page bounds and split into safe <= 40-page & <= 18 MB batches
+        int totalPages;
+        using (var doc = PdfPigDocument.Open(file.Content))
+        {
+            totalPages = doc.NumberOfPages;
+        }
+
+        if (totalPages == 0)
+        {
+            throw new BadRequestException("File PDF không có trang nào.");
+        }
+
+        if (startPage > totalPages)
+        {
+            throw new BadRequestException($"Tài liệu chỉ có {totalPages} trang, không thể đọc từ trang {startPage}.");
+        }
+
+        var actualEnd = Math.Min(endPage, totalPages);
+        var span = actualEnd - startPage + 1;
+        var minBatchesForPageLimit = (int)Math.Ceiling(span / (double)MaxPagesPerAiBatch);
+        var targetBatches = Math.Min(span, Math.Max(1, Math.Max(desiredQuestionBatchCount, minBatchesForPageLimit)));
+
+        var initialRanges = SplitRangeEvenly(startPage, actualEnd, targetBatches);
+        var result = new List<ExtractedDocumentContent>(initialRanges.Count);
+
+        foreach (var (s, e) in initialRanges)
+        {
+            CollectSafePdfRangeBatches(file.Content, s, e, result);
+        }
+
+        return result;
+    }
+
+    public static IReadOnlyList<ExtractedDocumentContent> ExtractFullContentBatches(
+        UploadedFileData file,
+        int maxQuestions)
+    {
+        var ext = ValidateDocumentFile(file);
+        var desiredBatches = Math.Max(1, (int)Math.Ceiling(maxQuestions / 35.0));
+
+        if (ext == ".docx")
+        {
+            var fullDocx = ExtractDocxFullContent(file.Content);
+            if (fullDocx.Kind != DocumentContentKind.TextBased || desiredBatches <= 1 || fullDocx.TotalPages <= 1)
+            {
+                return [fullDocx];
+            }
+
+            var batchCount = Math.Min(desiredBatches, fullDocx.TotalPages);
+            return SplitRangeEvenly(1, fullDocx.TotalPages, batchCount)
+                .Select(r => ExtractDocxSectionRangeContent(file.Content, r.Start, r.End))
+                .ToList();
+        }
+
+        int totalPages;
+        using (var doc = PdfPigDocument.Open(file.Content))
+        {
+            totalPages = doc.NumberOfPages;
+        }
+
+        if (totalPages == 0)
+        {
+            throw new BadRequestException("File PDF không có trang nào.");
+        }
+
+        var cappedEnd = Math.Min(totalPages, MaxRawDocPageSpan);
+        return ExtractPageRangeBatches(file, 1, cappedEnd, desiredBatches);
+    }
+
+    private static void CollectSafePdfRangeBatches(
+        byte[] pdfBytes,
+        int startPage,
+        int endPage,
+        List<ExtractedDocumentContent> collector)
+    {
+        try
+        {
+            collector.Add(ExtractPdfPageRangeContent(pdfBytes, startPage, endPage));
+        }
+        catch (BadRequestException ex) when (
+            endPage > startPage &&
+            ex.Message.Contains("18 MB", StringComparison.OrdinalIgnoreCase))
+        {
+            // Automatically split oversized high-DPI scanned page slices in half until safely <= 18 MB
+            var mid = startPage + (endPage - startPage) / 2;
+            CollectSafePdfRangeBatches(pdfBytes, startPage, mid, collector);
+            CollectSafePdfRangeBatches(pdfBytes, mid + 1, endPage, collector);
+        }
+    }
+
+    private static List<(int Start, int End)> SplitRangeEvenly(int start, int end, int batchCount)
+    {
+        var total = end - start + 1;
+        var count = Math.Clamp(batchCount, 1, total);
+        var baseSize = total / count;
+        var remainder = total % count;
+
+        var ranges = new List<(int Start, int End)>(count);
+        var current = start;
+        for (var i = 0; i < count; i++)
+        {
+            var size = baseSize + (i < remainder ? 1 : 0);
+            var rangeEnd = current + size - 1;
+            ranges.Add((current, rangeEnd));
+            current = rangeEnd + 1;
+        }
+        return ranges;
     }
 
     // =========================================================================

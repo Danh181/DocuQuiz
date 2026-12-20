@@ -137,6 +137,36 @@ export function getOptionLetter(index: number): string {
   return String.fromCharCode(65 + index);
 }
 
+export function getCorrectIndices(question: {
+  correctOptionIndex: number;
+  correctOptionIndices?: readonly number[] | null;
+}): number[] {
+  if (question.correctOptionIndices && question.correctOptionIndices.length > 0) {
+    return [...new Set(question.correctOptionIndices)].sort((a, b) => a - b);
+  }
+  return [question.correctOptionIndex];
+}
+
+export function isMultiSelectQuestion(question: {
+  isMultipleChoice?: boolean;
+  correctOptionIndex: number;
+  correctOptionIndices?: readonly number[] | null;
+}): boolean {
+  if (typeof question.isMultipleChoice === "boolean") {
+    return question.isMultipleChoice;
+  }
+  return getCorrectIndices(question).length > 1;
+}
+
+export function isAnswerExactMatch(
+  selected: readonly number[] | undefined,
+  correct: readonly number[]
+): boolean {
+  if (!selected || selected.length !== correct.length) return false;
+  const set = new Set(selected);
+  return correct.every((idx) => set.has(idx));
+}
+
 export function shuffleArray<T>(items: readonly T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {

@@ -7,6 +7,7 @@ public class Question
     public string Content { get; set; } = string.Empty;
     public string OptionsJson { get; set; } = "[]";
     public int CorrectOptionIndex { get; set; }
+    public string CorrectOptionIndicesJson { get; set; } = "[0]";
     public string? Explanation { get; set; }
     public string? SourceReference { get; set; }
     public int OrderIndex { get; set; }

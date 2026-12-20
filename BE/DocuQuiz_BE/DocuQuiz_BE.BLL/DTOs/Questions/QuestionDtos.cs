@@ -4,6 +4,9 @@ namespace DocuQuiz_BE.BLL.DTOs.Questions;
 
 public sealed class QuestionUpsertRequest : IValidatableObject
 {
+    public const int MinOptions = 2;
+    public const int MaxOptions = 10;
+
     [Required(ErrorMessage = "Nội dung câu hỏi là bắt buộc.")]
     [StringLength(2000, MinimumLength = 1, ErrorMessage = "Nội dung câu hỏi phải từ 1 đến 2000 ký tự.")]
     public string Content { get; set; } = string.Empty;
@@ -11,8 +14,10 @@ public sealed class QuestionUpsertRequest : IValidatableObject
     [Required(ErrorMessage = "Danh sách đáp án là bắt buộc.")]
     public List<string> Options { get; set; } = new();
 
-    [Range(0, 5, ErrorMessage = "Chỉ số đáp án đúng không hợp lệ.")]
-    public int CorrectOptionIndex { get; set; }
+    [Range(0, MaxOptions - 1, ErrorMessage = "Chỉ số đáp án đúng không hợp lệ.")]
+    public int? CorrectOptionIndex { get; set; }
+
+    public List<int>? CorrectOptionIndices { get; set; }
 
     [MaxLength(2000, ErrorMessage = "Giải thích tối đa 2000 ký tự.")]
     public string? Explanation { get; set; }
@@ -23,6 +28,21 @@ public sealed class QuestionUpsertRequest : IValidatableObject
     [Range(0, int.MaxValue, ErrorMessage = "Thứ tự câu hỏi phải lớn hơn hoặc bằng 0.")]
     public int? OrderIndex { get; set; }
 
+    public IReadOnlyList<int> GetResolvedCorrectIndices()
+    {
+        if (CorrectOptionIndices is { Count: > 0 })
+        {
+            return CorrectOptionIndices.Distinct().OrderBy(i => i).ToList();
+        }
+
+        if (CorrectOptionIndex.HasValue)
+        {
+            return [CorrectOptionIndex.Value];
+        }
+
+        return [];
+    }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (string.IsNullOrWhiteSpace(Content))
@@ -30,9 +50,11 @@ public sealed class QuestionUpsertRequest : IValidatableObject
             yield return new ValidationResult("Nội dung câu hỏi không được chỉ chứa khoảng trắng.", [nameof(Content)]);
         }
 
-        if (Options is null || Options.Count < 2 || Options.Count > 6)
+        if (Options is null || Options.Count < MinOptions || Options.Count > MaxOptions)
         {
-            yield return new ValidationResult("Mỗi câu hỏi phải có từ 2 đến 6 đáp án (khuyến nghị 4 đáp án).", [nameof(Options)]);
+            yield return new ValidationResult(
+                $"Mỗi câu hỏi phải có từ {MinOptions} đến {MaxOptions} đáp án (A đến J).",
+                [nameof(Options)]);
             yield break;
         }
 
@@ -58,11 +80,36 @@ public sealed class QuestionUpsertRequest : IValidatableObject
             }
         }
 
-        if (CorrectOptionIndex < 0 || CorrectOptionIndex >= Options.Count)
+        if (CorrectOptionIndices is { Count: > 0 })
+        {
+            if (CorrectOptionIndices.Distinct().Count() != CorrectOptionIndices.Count)
+            {
+                yield return new ValidationResult(
+                    "Danh sách CorrectOptionIndices không được chứa đáp án trùng lặp.",
+                    [nameof(CorrectOptionIndices)]);
+            }
+
+            if (CorrectOptionIndices.Any(idx => idx < 0 || idx >= Options.Count))
+            {
+                yield return new ValidationResult(
+                    $"Mọi chỉ số trong CorrectOptionIndices phải nằm trong khoảng từ 0 đến {Options.Count - 1}.",
+                    [nameof(CorrectOptionIndices)]);
+            }
+        }
+        else if (CorrectOptionIndex.HasValue)
+        {
+            if (CorrectOptionIndex.Value < 0 || CorrectOptionIndex.Value >= Options.Count)
+            {
+                yield return new ValidationResult(
+                    $"CorrectOptionIndex phải nằm trong khoảng từ 0 đến {Options.Count - 1}.",
+                    [nameof(CorrectOptionIndex)]);
+            }
+        }
+        else
         {
             yield return new ValidationResult(
-                $"CorrectOptionIndex phải nằm trong khoảng từ 0 đến {Options.Count - 1}.",
-                [nameof(CorrectOptionIndex)]);
+                "Phải chọn ít nhất 1 đáp án đúng (CorrectOptionIndices hoặc CorrectOptionIndex).",
+                [nameof(CorrectOptionIndices)]);
         }
     }
 }
@@ -129,6 +176,8 @@ public sealed record QuestionResponse(
     string Content,
     IReadOnlyList<string> Options,
     int CorrectOptionIndex,
+    IReadOnlyList<int> CorrectOptionIndices,
+    bool IsMultipleChoice,
     string? Explanation,
     string? SourceReference,
     string? FullSourceCitation,

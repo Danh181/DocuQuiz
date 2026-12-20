@@ -103,10 +103,10 @@ export default function AdminPage() {
   );
   const [pkgCode, setPkgCode] = React.useState("");
   const [pkgName, setPkgName] = React.useState("");
-  const [pkgCredits, setPkgCredits] = React.useState(20);
-  const [pkgAmount, setPkgAmount] = React.useState(29000);
+  const [pkgCredits, setPkgCredits] = React.useState("20");
+  const [pkgAmount, setPkgAmount] = React.useState("29000");
   const [pkgDesc, setPkgDesc] = React.useState("");
-  const [pkgOrder, setPkgOrder] = React.useState(1);
+  const [pkgOrder, setPkgOrder] = React.useState("1");
   const [pkgActive, setPkgActive] = React.useState(true);
   const [savingPkg, setSavingPkg] = React.useState(false);
 
@@ -373,18 +373,18 @@ export default function AdminPage() {
     if (pkg) {
       setPkgCode(pkg.code);
       setPkgName(pkg.name);
-      setPkgCredits(pkg.credits);
-      setPkgAmount(pkg.amountVnd);
+      setPkgCredits(String(pkg.credits));
+      setPkgAmount(String(pkg.amountVnd));
       setPkgDesc(pkg.description ?? "");
-      setPkgOrder(pkg.displayOrder);
+      setPkgOrder(String(pkg.displayOrder));
       setPkgActive(pkg.isActive);
     } else {
       setPkgCode("");
       setPkgName("");
-      setPkgCredits(20);
-      setPkgAmount(29000);
+      setPkgCredits("20");
+      setPkgAmount("29000");
       setPkgDesc("");
-      setPkgOrder(packages.length + 1);
+      setPkgOrder(String(packages.length + 1));
       setPkgActive(true);
     }
     setPkgModalOpen(true);
@@ -392,14 +392,26 @@ export default function AdminPage() {
 
   const handleSavePackage = async (e: React.FormEvent) => {
     e.preventDefault();
+    const creditsNum = Number.parseInt(pkgCredits, 10);
+    const amountNum = Number.parseInt(pkgAmount, 10);
+    const orderNum = Number.parseInt(pkgOrder || "0", 10);
+    if (!Number.isFinite(creditsNum) || creditsNum < 1) {
+      toast.error("Số Credit phải lớn hơn hoặc bằng 1.");
+      return;
+    }
+    if (!Number.isFinite(amountNum) || amountNum < 1000) {
+      toast.error("Giá tiền phải từ 1,000 VND trở lên.");
+      return;
+    }
+
     setSavingPkg(true);
     const payload = {
       code: pkgCode.trim(),
       name: pkgName.trim(),
-      credits: pkgCredits,
-      amountVnd: pkgAmount,
+      credits: creditsNum,
+      amountVnd: amountNum,
       description: pkgDesc.trim() || null,
-      displayOrder: pkgOrder,
+      displayOrder: Number.isFinite(orderNum) ? orderNum : 0,
       isActive: pkgActive,
     };
     try {
@@ -1115,10 +1127,12 @@ export default function AdminPage() {
                 <Label htmlFor="pkg-order">Thứ tự hiển thị</Label>
                 <Input
                   id="pkg-order"
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
                   value={pkgOrder}
-                  onChange={(e) => setPkgOrder(Number(e.target.value) || 0)}
+                  onChange={(e) =>
+                    setPkgOrder(e.target.value.replace(/\D/g, ""))
+                  }
                 />
               </div>
             </div>
@@ -1137,10 +1151,12 @@ export default function AdminPage() {
                 <Label htmlFor="pkg-credits">Số Credit</Label>
                 <Input
                   id="pkg-credits"
-                  type="number"
-                  min={1}
+                  type="text"
+                  inputMode="numeric"
                   value={pkgCredits}
-                  onChange={(e) => setPkgCredits(Number(e.target.value) || 1)}
+                  onChange={(e) =>
+                    setPkgCredits(e.target.value.replace(/\D/g, ""))
+                  }
                   required
                 />
               </div>
@@ -1148,11 +1164,12 @@ export default function AdminPage() {
                 <Label htmlFor="pkg-amount">Giá (VND)</Label>
                 <Input
                   id="pkg-amount"
-                  type="number"
-                  min={1000}
-                  step={1000}
+                  type="text"
+                  inputMode="numeric"
                   value={pkgAmount}
-                  onChange={(e) => setPkgAmount(Number(e.target.value) || 1000)}
+                  onChange={(e) =>
+                    setPkgAmount(e.target.value.replace(/\D/g, ""))
+                  }
                   required
                 />
               </div>

@@ -59,7 +59,8 @@ export interface ChangePasswordRequest {
 export interface QuestionUpsertRequest {
   content: string;
   options: string[];
-  correctOptionIndex: number;
+  correctOptionIndex?: number | null;
+  correctOptionIndices?: number[] | null;
   explanation?: string | null;
   sourceReference?: string | null;
   orderIndex?: number | null;
@@ -71,6 +72,8 @@ export interface QuestionResponse {
   content: string;
   options: string[];
   correctOptionIndex: number;
+  correctOptionIndices: number[];
+  isMultipleChoice: boolean;
   explanation?: string | null;
   sourceReference?: string | null;
   fullSourceCitation?: string | null;

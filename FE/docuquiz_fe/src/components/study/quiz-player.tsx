@@ -5,10 +5,12 @@ import {
   ArrowLeft,
   ArrowRight,
   BookMarked,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   GraduationCap,
   Lightbulb,
+  ListChecks,
   RotateCcw,
   Shuffle,
   Trophy,
@@ -18,7 +20,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { cn, getOptionLetter, shuffleArray } from "@/lib/utils";
+import {
+  cn,
+  getCorrectIndices,
+  getOptionLetter,
+  isAnswerExactMatch,
+  isMultiSelectQuestion,
+  shuffleArray,
+} from "@/lib/utils";
 import type { QuestionResponse } from "@/types/api";
 
 type QuizMode = "practice" | "exam";
@@ -33,14 +42,18 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
     React.useState<QuestionResponse[]>(questions);
   const [isShuffled, setIsShuffled] = React.useState(false);
   const [currentIndex, setCurrentIndex] = React.useState(0);
-  const [answers, setAnswers] = React.useState<Record<string, number>>({});
+  const [answers, setAnswers] = React.useState<Record<string, number[]>>({});
+  const [checkedIds, setCheckedIds] = React.useState<Set<string>>(new Set());
   const [examSubmitted, setExamSubmitted] = React.useState(false);
   const [practiceFinished, setPracticeFinished] = React.useState(false);
   const [reviewWrongOnly, setReviewWrongOnly] = React.useState(false);
 
   const currentQuestion = activeQuestions[currentIndex];
   const totalCount = activeQuestions.length;
-  const answeredCount = Object.keys(answers).length;
+  const answeredCount = activeQuestions.reduce((acc, q) => {
+    const picked = answers[q.id];
+    return acc + (picked && picked.length > 0 ? 1 : 0);
+  }, 0);
   const isCompleted = mode === "exam" ? examSubmitted : practiceFinished;
 
   const resetSession = React.useCallback(
@@ -50,6 +63,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
       setIsShuffled(shuffledFlag);
       setCurrentIndex(0);
       setAnswers({});
+      setCheckedIds(new Set());
       setExamSubmitted(false);
       setPracticeFinished(false);
       setReviewWrongOnly(false);
@@ -59,7 +73,11 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
 
   const handleModeChange = (nextMode: QuizMode) => {
     if (nextMode === mode) return;
-    resetSession(isShuffled ? shuffleArray(questions) : questions, nextMode, isShuffled);
+    resetSession(
+      isShuffled ? shuffleArray(questions) : questions,
+      nextMode,
+      isShuffled
+    );
   };
 
   const handleToggleShuffle = () => {
@@ -71,16 +89,49 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
   const handleSelectOption = React.useCallback(
     (optionIndex: number) => {
       if (!currentQuestion || isCompleted) return;
-      if (mode === "practice" && answers[currentQuestion.id] !== undefined) {
+      const isMulti = isMultiSelectQuestion(currentQuestion);
+
+      if (mode === "practice" && checkedIds.has(currentQuestion.id)) {
         return;
       }
-      setAnswers((prev) => ({
-        ...prev,
-        [currentQuestion.id]: optionIndex,
-      }));
+
+      if (!isMulti) {
+        setAnswers((prev) => ({
+          ...prev,
+          [currentQuestion.id]: [optionIndex],
+        }));
+        if (mode === "practice") {
+          setCheckedIds((prev) => {
+            const next = new Set(prev);
+            next.add(currentQuestion.id);
+            return next;
+          });
+        }
+        return;
+      }
+
+      setAnswers((prev) => {
+        const current = prev[currentQuestion.id] ?? [];
+        const exists = current.includes(optionIndex);
+        const updated = exists
+          ? current.filter((i) => i !== optionIndex)
+          : [...current, optionIndex].sort((a, b) => a - b);
+        return { ...prev, [currentQuestion.id]: updated };
+      });
     },
-    [answers, currentQuestion, isCompleted, mode]
+    [checkedIds, currentQuestion, isCompleted, mode]
   );
+
+  const handleCheckMultiAnswer = React.useCallback(() => {
+    if (!currentQuestion) return;
+    const picked = answers[currentQuestion.id];
+    if (!picked || picked.length === 0) return;
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      next.add(currentQuestion.id);
+      return next;
+    });
+  }, [answers, currentQuestion]);
 
   const goNext = React.useCallback(() => {
     if (currentIndex < totalCount - 1) {
@@ -111,8 +162,8 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
         return;
       }
 
-      if (e.key >= "1" && e.key <= "6") {
-        const idx = Number(e.key) - 1;
+      if ((e.key >= "1" && e.key <= "9") || e.key === "0") {
+        const idx = e.key === "0" ? 9 : Number(e.key) - 1;
         if (idx < currentQuestion.options.length) {
           e.preventDefault();
           handleSelectOption(idx);
@@ -123,9 +174,15 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         goPrev();
-      } else if (e.key === "Enter" && answers[currentQuestion.id] !== undefined) {
+      } else if (e.key === "Enter") {
+        const picked = answers[currentQuestion.id];
+        if (!picked || picked.length === 0) return;
         e.preventDefault();
-        if (mode === "exam" && currentIndex === totalCount - 1) {
+
+        const isMulti = isMultiSelectQuestion(currentQuestion);
+        if (mode === "practice" && isMulti && !checkedIds.has(currentQuestion.id)) {
+          handleCheckMultiAnswer();
+        } else if (mode === "exam" && currentIndex === totalCount - 1) {
           setExamSubmitted(true);
         } else {
           goNext();
@@ -137,10 +194,12 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     answers,
+    checkedIds,
     currentIndex,
     currentQuestion,
     goNext,
     goPrev,
+    handleCheckMultiAnswer,
     handleSelectOption,
     isCompleted,
     mode,
@@ -158,12 +217,28 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
   }
 
   const correctCount = activeQuestions.reduce((acc, q) => {
-    return acc + (answers[q.id] === q.correctOptionIndex ? 1 : 0);
+    return (
+      acc +
+      (isAnswerExactMatch(answers[q.id], getCorrectIndices(q)) ? 1 : 0)
+    );
   }, 0);
   const wrongQuestions = activeQuestions.filter(
-    (q) => answers[q.id] !== q.correctOptionIndex
+    (q) => !isAnswerExactMatch(answers[q.id], getCorrectIndices(q))
   );
   const scorePercent = Math.round((correctCount / totalCount) * 100);
+
+  const currentIsMulti = currentQuestion
+    ? isMultiSelectQuestion(currentQuestion)
+    : false;
+  const currentCorrectIndices = currentQuestion
+    ? getCorrectIndices(currentQuestion)
+    : [];
+  const currentPicked = currentQuestion ? answers[currentQuestion.id] ?? [] : [];
+  const currentChecked = Boolean(
+    currentQuestion &&
+      mode === "practice" &&
+      checkedIds.has(currentQuestion.id)
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -178,7 +253,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
             type="button"
             onClick={() => handleModeChange("practice")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer",
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer",
               mode === "practice"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -191,7 +266,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
             type="button"
             onClick={() => handleModeChange("exam")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer",
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer",
               mode === "exam"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -209,7 +284,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
             size="sm"
             onClick={handleToggleShuffle}
           >
-            <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+            <Shuffle className="h-4 w-4" aria-hidden="true" />
             <span>{isShuffled ? "Đã trộn câu" : "Trộn câu"}</span>
           </Button>
           <Button
@@ -218,7 +293,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
             size="sm"
             onClick={() => resetSession(questions, mode, false)}
           >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
             <span>Làm lại</span>
           </Button>
         </div>
@@ -248,7 +323,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                 <h2 className="text-2xl font-bold tracking-tight">
                   Hoàn thành bài {mode === "exam" ? "thi thử" : "luyện tập"}
                 </h2>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-[15px] text-muted-foreground">
                   Bạn trả lời đúng{" "}
                   <span className="font-semibold text-foreground font-mono tabular-nums">
                     {correctCount}/{totalCount}
@@ -258,23 +333,23 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
               </div>
 
               <div className="mx-auto grid max-w-md grid-cols-3 gap-3 text-center">
-                <div className="rounded-lg border border-success/30 bg-success-surface p-3">
-                  <p className="text-xs text-success-surface-foreground">Đúng</p>
-                  <p className="mt-1 text-xl font-bold text-success-surface-foreground font-mono tabular-nums">
+                <div className="rounded-xl border border-success/30 bg-success-surface p-3.5">
+                  <p className="text-sm text-success-surface-foreground">Đúng</p>
+                  <p className="mt-1 text-2xl font-bold text-success-surface-foreground font-mono tabular-nums">
                     {correctCount}
                   </p>
                 </div>
-                <div className="rounded-lg border border-destructive/30 bg-destructive-surface p-3">
-                  <p className="text-xs text-destructive-surface-foreground">
+                <div className="rounded-xl border border-destructive/30 bg-destructive-surface p-3.5">
+                  <p className="text-sm text-destructive-surface-foreground">
                     Chưa đúng
                   </p>
-                  <p className="mt-1 text-xl font-bold text-destructive-surface-foreground font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-bold text-destructive-surface-foreground font-mono tabular-nums">
                     {wrongQuestions.length}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border bg-secondary p-3">
-                  <p className="text-xs text-muted-foreground">Tỷ lệ</p>
-                  <p className="mt-1 text-xl font-bold text-foreground font-mono tabular-nums">
+                <div className="rounded-xl border border-border bg-secondary p-3.5">
+                  <p className="text-sm text-muted-foreground">Tỷ lệ</p>
+                  <p className="mt-1 text-2xl font-bold text-foreground font-mono tabular-nums">
                     {scorePercent}%
                   </p>
                 </div>
@@ -305,7 +380,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
           </Card>
 
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-semibold">Xem lại chi tiết đáp án</h3>
+            <h3 className="text-lg font-semibold">Xem lại chi tiết đáp án</h3>
             {wrongQuestions.length > 0 && (
               <Button
                 type="button"
@@ -320,20 +395,29 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
 
           <div className="space-y-4">
             {(reviewWrongOnly ? wrongQuestions : activeQuestions).map((q, idx) => {
-              const selected = answers[q.id];
-              const isCorrect = selected === q.correctOptionIndex;
+              const selected = answers[q.id] ?? [];
+              const correctList = getCorrectIndices(q);
+              const isCorrect = isAnswerExactMatch(selected, correctList);
               const citation = q.fullSourceCitation || q.sourceReference;
 
               return (
                 <Card key={q.id}>
-                  <CardContent className="p-5 space-y-3">
+                  <CardContent className="p-5 sm:p-6 space-y-3.5">
                     <div className="flex items-start justify-between gap-3">
-                      <p className="text-base font-medium leading-relaxed max-w-[65ch]">
-                        <span className="mr-2 font-mono text-sm text-muted-foreground">
-                          #{idx + 1}
-                        </span>
-                        {q.content}
-                      </p>
+                      <div className="space-y-1.5">
+                        {isMultiSelectQuestion(q) && (
+                          <Badge variant="ai">
+                            <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Chọn nhiều đáp án ({correctList.length} đáp án đúng)</span>
+                          </Badge>
+                        )}
+                        <p className="text-base font-medium leading-relaxed max-w-[65ch]">
+                          <span className="mr-2 font-mono text-sm text-muted-foreground">
+                            #{idx + 1}
+                          </span>
+                          {q.content}
+                        </p>
+                      </div>
                       <Badge variant={isCorrect ? "success" : "destructive"}>
                         {isCorrect ? (
                           <>
@@ -351,13 +435,13 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
 
                     <div className="grid gap-2">
                       {q.options.map((opt, optIdx) => {
-                        const isRight = optIdx === q.correctOptionIndex;
-                        const isPicked = optIdx === selected;
+                        const isRight = correctList.includes(optIdx);
+                        const isPicked = selected.includes(optIdx);
                         return (
                           <div
                             key={optIdx}
                             className={cn(
-                              "flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm",
+                              "flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-[15px]",
                               isRight
                                 ? "border-success/50 bg-success-surface text-success-surface-foreground font-medium"
                                 : isPicked
@@ -366,16 +450,16 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                             )}
                           >
                             <div className="flex items-start gap-2.5">
-                              <span className="font-mono text-xs font-semibold pt-0.5">
+                              <span className="font-mono text-xs font-semibold pt-1">
                                 {getOptionLetter(optIdx)}.
                               </span>
                               <span>{opt}</span>
                             </div>
                             {isRight && (
-                              <CheckCircle2
-                                className="h-4 w-4 shrink-0"
-                                aria-hidden="true"
-                              />
+                              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold">
+                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                <span>{isPicked ? "Đúng" : "Đáp án đúng"}</span>
+                              </span>
                             )}
                             {isPicked && !isRight && (
                               <XCircle
@@ -389,7 +473,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                     </div>
 
                     {(q.explanation || citation) && (
-                      <div className="rounded-lg border border-info/30 bg-info-surface p-3.5 text-sm text-info-surface-foreground space-y-2">
+                      <div className="rounded-lg border border-info/30 bg-info-surface p-3.5 text-[15px] text-info-surface-foreground space-y-2">
                         {q.explanation && (
                           <div className="flex items-start gap-2 leading-relaxed">
                             <Lightbulb
@@ -400,7 +484,7 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                           </div>
                         )}
                         {citation && (
-                          <div className="inline-flex items-center gap-1.5 rounded-full border border-info/30 bg-card/70 px-2.5 py-1 text-xs font-medium text-foreground">
+                          <div className="inline-flex items-center gap-1.5 rounded-full border border-info/30 bg-card/70 px-3 py-1 text-xs font-medium text-foreground">
                             <BookMarked className="h-3.5 w-3.5 text-info" aria-hidden="true" />
                             <span>Nguồn: {citation}</span>
                           </div>
@@ -418,13 +502,24 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
           <>
             <Card>
               <CardContent className="p-6 sm:p-8 space-y-6">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary" className="font-mono tabular-nums">
-                      Câu {currentIndex + 1} / {totalCount}
-                    </Badge>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary" className="font-mono tabular-nums">
+                        Câu {currentIndex + 1} / {totalCount}
+                      </Badge>
+                      {currentIsMulti && (
+                        <Badge variant="ai">
+                          <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            Chọn nhiều đáp án ({currentCorrectIndices.length} đáp án đúng)
+                          </span>
+                        </Badge>
+                      )}
+                    </div>
                     <span className="hidden sm:inline text-xs text-muted-foreground font-mono">
-                      Phím tắt: 1–{currentQuestion.options.length} chọn · ←/→ chuyển câu
+                      Phím tắt: 1–{Math.min(currentQuestion.options.length, 9)}
+                      {currentQuestion.options.length === 10 ? ", 0" : ""} chọn · ←/→ chuyển câu
                     </span>
                   </div>
 
@@ -433,21 +528,24 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                   </h2>
                 </div>
 
-                <div className="space-y-3" role="radiogroup" aria-label="Danh sách đáp án">
+                <div
+                  className="space-y-3"
+                  role={currentIsMulti ? "group" : "radiogroup"}
+                  aria-label="Danh sách đáp án"
+                >
                   {currentQuestion.options.map((option, optIdx) => {
-                    const picked = answers[currentQuestion.id];
-                    const hasPicked = picked !== undefined;
-                    const showFeedback = mode === "practice" && hasPicked;
-                    const isSelected = picked === optIdx;
-                    const isCorrectOption =
-                      optIdx === currentQuestion.correctOptionIndex;
+                    const isSelected = currentPicked.includes(optIdx);
+                    const isCorrectOption = currentCorrectIndices.includes(optIdx);
 
                     let stateClass =
                       "border-border bg-card text-foreground hover:border-primary/60 hover:bg-accent/50";
-                    if (showFeedback) {
-                      if (isCorrectOption) {
+                    if (currentChecked) {
+                      if (isCorrectOption && isSelected) {
                         stateClass =
                           "border-success bg-success-surface text-success-surface-foreground";
+                      } else if (isCorrectOption && !isSelected) {
+                        stateClass =
+                          "border-success/70 border-dashed bg-success-surface/60 text-success-surface-foreground";
                       } else if (isSelected) {
                         stateClass =
                           "border-destructive bg-destructive-surface text-destructive-surface-foreground";
@@ -463,29 +561,41 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                       <button
                         key={optIdx}
                         type="button"
-                        role="radio"
+                        role={currentIsMulti ? "checkbox" : "radio"}
                         aria-checked={isSelected}
                         onClick={() => handleSelectOption(optIdx)}
                         className={cn(
-                          "flex w-full min-h-12 items-start justify-between gap-3 rounded-lg border px-4 py-3 text-left text-base leading-relaxed transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          "flex w-full min-h-13 items-start justify-between gap-3 rounded-xl border px-4 py-3.5 text-left text-base leading-relaxed transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           stateClass,
-                          showFeedback && "cursor-default"
+                          currentChecked && "cursor-default"
                         )}
                       >
                         <span className="flex items-start gap-3">
-                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-current/25 font-mono text-xs font-semibold">
-                            {getOptionLetter(optIdx)}
+                          <span
+                            className={cn(
+                              "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center border font-mono text-xs font-semibold",
+                              currentIsMulti ? "rounded-md" : "rounded-full",
+                              isSelected && !currentChecked
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-current/30"
+                            )}
+                          >
+                            {currentIsMulti && isSelected && !currentChecked ? (
+                              <Check className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              getOptionLetter(optIdx)
+                            )}
                           </span>
                           <span>{option}</span>
                         </span>
 
-                        {showFeedback && isCorrectOption && (
+                        {currentChecked && isCorrectOption && (
                           <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold pt-1">
                             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                            <span>Đúng</span>
+                            <span>{isSelected ? "Đúng" : "Đáp án đúng"}</span>
                           </span>
                         )}
-                        {showFeedback && isSelected && !isCorrectOption && (
+                        {currentChecked && isSelected && !isCorrectOption && (
                           <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold pt-1">
                             <XCircle className="h-4 w-4" aria-hidden="true" />
                             <span>Sai</span>
@@ -496,9 +606,32 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                   })}
                 </div>
 
+                {/* Confirm button for multi-select questions in Practice mode */}
+                {mode === "practice" && currentIsMulti && !currentChecked && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-accent/45 px-4 py-3">
+                    <p className="text-sm text-foreground">
+                      Đã chọn{" "}
+                      <span className="font-mono font-bold text-primary">
+                        {currentPicked.length}
+                      </span>{" "}
+                      phương án (câu này có {currentCorrectIndices.length} đáp án đúng).
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ai"
+                      size="sm"
+                      disabled={currentPicked.length === 0}
+                      onClick={handleCheckMultiAnswer}
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Kiểm tra đáp án</span>
+                    </Button>
+                  </div>
+                )}
+
                 {/* Instant explanation in Practice mode */}
-                {mode === "practice" && answers[currentQuestion.id] !== undefined && (
-                  <div className="rounded-lg border border-info/30 bg-info-surface p-4 text-sm sm:text-base text-info-surface-foreground space-y-2.5">
+                {currentChecked && (
+                  <div className="rounded-xl border border-info/30 bg-info-surface p-4 text-[15px] text-info-surface-foreground space-y-2.5">
                     <div className="flex items-start gap-2.5 leading-relaxed max-w-[65ch]">
                       <Lightbulb
                         className="mt-1 h-4 w-4 shrink-0"
@@ -506,20 +639,21 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                       />
                       <div>
                         <p className="font-semibold text-xs uppercase tracking-wide mb-1">
-                          Giải thích
+                          Giải thích (Đáp án đúng:{" "}
+                          {currentCorrectIndices.map(getOptionLetter).join(", ")})
                         </p>
                         <p>
                           {currentQuestion.explanation ||
-                            `Đáp án chính xác là phương án ${getOptionLetter(
-                              currentQuestion.correctOptionIndex
-                            )}.`}
+                            `Đáp án chính xác là ${currentCorrectIndices
+                              .map(getOptionLetter)
+                              .join(", ")}.`}
                         </p>
                       </div>
                     </div>
 
                     {(currentQuestion.fullSourceCitation ||
                       currentQuestion.sourceReference) && (
-                      <div className="inline-flex items-center gap-1.5 rounded-full border border-info/30 bg-card/80 px-3 py-1 text-xs font-medium text-foreground">
+                      <div className="inline-flex items-center gap-1.5 rounded-full border border-info/30 bg-card/85 px-3 py-1 text-xs font-medium text-foreground">
                         <BookMarked
                           className="h-3.5 w-3.5 text-info"
                           aria-hidden="true"
@@ -556,7 +690,9 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                         onClick={() => setExamSubmitted(true)}
                       >
                         <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-                        <span>Nộp bài ({answeredCount}/{totalCount})</span>
+                        <span>
+                          Nộp bài ({answeredCount}/{totalCount})
+                        </span>
                       </Button>
                     )}
 
@@ -581,24 +717,26 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
             </Card>
 
             {/* Quick question palette */}
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="mb-3 text-xs font-medium text-muted-foreground">
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <p className="mb-3 text-sm font-medium text-muted-foreground">
                 Chuyển nhanh tới câu hỏi
               </p>
               <div className="flex flex-wrap gap-2">
                 {activeQuestions.map((q, idx) => {
                   const picked = answers[q.id];
                   const isCurrent = idx === currentIndex;
-                  const isAnswered = picked !== undefined;
-                  const isRight = picked === q.correctOptionIndex;
+                  const isAnswered = Boolean(picked && picked.length > 0);
+                  const isCheckedInPractice =
+                    mode === "practice" && checkedIds.has(q.id);
+                  const isRight = isAnswerExactMatch(picked, getCorrectIndices(q));
 
                   let pillClass =
                     "border-border bg-secondary/50 text-muted-foreground hover:border-primary/50";
-                  if (mode === "practice" && isAnswered) {
+                  if (isCheckedInPractice) {
                     pillClass = isRight
                       ? "border-success/50 bg-success-surface text-success-surface-foreground"
                       : "border-destructive/50 bg-destructive-surface text-destructive-surface-foreground";
-                  } else if (mode === "exam" && isAnswered) {
+                  } else if (isAnswered) {
                     pillClass =
                       "border-primary/40 bg-accent text-accent-foreground";
                   }
@@ -610,9 +748,10 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
                       onClick={() => setCurrentIndex(idx)}
                       aria-label={`Chuyển tới câu ${idx + 1}`}
                       className={cn(
-                        "flex h-9 w-9 items-center justify-center rounded-md border font-mono text-xs font-semibold transition-colors cursor-pointer",
+                        "flex h-9 w-9 items-center justify-center rounded-lg border font-mono text-xs font-semibold transition-colors cursor-pointer",
                         pillClass,
-                        isCurrent && "ring-2 ring-ring ring-offset-1 ring-offset-card"
+                        isCurrent &&
+                          "ring-2 ring-ring ring-offset-1 ring-offset-card"
                       )}
                     >
                       {idx + 1}

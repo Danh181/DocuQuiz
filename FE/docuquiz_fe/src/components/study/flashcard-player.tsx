@@ -7,6 +7,7 @@ import {
   BookMarked,
   CheckCircle2,
   Lightbulb,
+  ListChecks,
   RotateCcw,
   Shuffle,
 } from "lucide-react";
@@ -14,7 +15,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { cn, getOptionLetter, shuffleArray } from "@/lib/utils";
+import {
+  cn,
+  getCorrectIndices,
+  getOptionLetter,
+  isMultiSelectQuestion,
+  shuffleArray,
+} from "@/lib/utils";
 import type { QuestionResponse } from "@/types/api";
 
 interface FlashcardPlayerProps {
@@ -105,7 +112,8 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
     setKnownIds(new Set());
   };
 
-  const correctAnswer = current.options[current.correctOptionIndex] ?? "";
+  const correctIndices = getCorrectIndices(current);
+  const isMulti = isMultiSelectQuestion(current);
   const citation = current.fullSourceCitation || current.sourceReference;
   const isKnown = knownIds.has(current.id);
 
@@ -118,7 +126,9 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
           </Badge>
           <Badge variant="success" className="font-mono tabular-nums">
             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Đã thuộc: {knownIds.size}/{total}</span>
+            <span>
+              Đã thuộc: {knownIds.size}/{total}
+            </span>
           </Badge>
         </div>
 
@@ -129,11 +139,11 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
             size="sm"
             onClick={handleShuffle}
           >
-            <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+            <Shuffle className="h-4 w-4" aria-hidden="true" />
             <span>{isShuffled ? "Đã trộn" : "Trộn thẻ"}</span>
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={handleReset}>
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
             <span>Đặt lại</span>
           </Button>
         </div>
@@ -148,35 +158,43 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
           onClick={() => setFlipped((v) => !v)}
           aria-pressed={flipped}
           aria-label={flipped ? "Lật lại mặt câu hỏi" : "Lật xem đáp án"}
-          className="block w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
+          className="block w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-2xl"
         >
           <div
             className={cn(
-              "flashcard-inner min-h-[320px] sm:min-h-[360px] w-full",
+              "flashcard-inner min-h-[340px] sm:min-h-[380px] w-full",
               flipped && "is-flipped"
             )}
           >
             {/* Front Face */}
             <div
               className={cn(
-                "flashcard-face absolute inset-0 flex flex-col justify-between rounded-xl border border-border bg-card p-6 sm:p-8 shadow-xs",
+                "flashcard-face absolute inset-0 flex flex-col justify-between rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xs",
                 flipped && "pointer-events-none opacity-0 sm:opacity-100"
               )}
             >
-              <div className="flex items-center justify-between gap-2">
-                <Badge variant="default">Câu hỏi</Badge>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge variant="default">Câu hỏi</Badge>
+                  {isMulti && (
+                    <Badge variant="ai">
+                      <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{correctIndices.length} đáp án đúng</span>
+                    </Badge>
+                  )}
+                </div>
                 <span className="text-xs text-muted-foreground font-mono">
                   Nhấn thẻ hoặc phím Space để lật
                 </span>
               </div>
 
               <div className="my-auto py-6">
-                <p className="text-lg sm:text-2xl font-semibold leading-relaxed text-foreground max-w-[60ch]">
+                <p className="text-xl sm:text-2xl font-semibold leading-relaxed text-foreground max-w-[60ch]">
                   {current.content}
                 </p>
               </div>
 
-              <p className="text-xs text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 Gợi ý: Tự nhớ lại câu trả lời trước khi lật mặt sau.
               </p>
             </div>
@@ -184,14 +202,17 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
             {/* Back Face */}
             <div
               className={cn(
-                "flashcard-face flashcard-back absolute inset-0 flex flex-col justify-between rounded-xl border border-primary/40 bg-card p-6 sm:p-8 shadow-xs overflow-y-auto",
+                "flashcard-face flashcard-back absolute inset-0 flex flex-col justify-between rounded-2xl border border-primary/40 bg-card p-6 sm:p-8 shadow-xs overflow-y-auto",
                 !flipped && "pointer-events-none opacity-0 sm:opacity-100"
               )}
             >
               <div className="flex items-center justify-between gap-2">
                 <Badge variant="success">
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Đáp án đúng ({getOptionLetter(current.correctOptionIndex)})</span>
+                  <span>
+                    {isMulti ? "Các đáp án đúng" : "Đáp án đúng"} (
+                    {correctIndices.map(getOptionLetter).join(", ")})
+                  </span>
                 </Badge>
                 <span className="text-xs text-muted-foreground font-mono">
                   Nhấn để lật lại
@@ -199,26 +220,48 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
               </div>
 
               <div className="my-auto space-y-4 py-4">
-                <p className="text-lg sm:text-xl font-semibold leading-relaxed text-foreground max-w-[60ch]">
-                  {correctAnswer}
-                </p>
+                {isMulti ? (
+                  <ul className="space-y-2.5 max-w-[60ch]">
+                    {correctIndices.map((idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2.5 rounded-xl border border-success/40 bg-success-surface px-4 py-3 text-base sm:text-lg font-semibold text-success-surface-foreground"
+                      >
+                        <span className="font-mono text-sm pt-0.5">
+                          {getOptionLetter(idx)}.
+                        </span>
+                        <span>{current.options[idx] ?? ""}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xl sm:text-2xl font-semibold leading-relaxed text-foreground max-w-[60ch]">
+                    {current.options[correctIndices[0]] ?? ""}
+                  </p>
+                )}
 
                 {current.explanation && (
-                  <div className="rounded-lg border border-info/30 bg-info-surface p-3.5 text-sm text-info-surface-foreground flex items-start gap-2.5 leading-relaxed">
-                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div className="rounded-xl border border-info/30 bg-info-surface p-4 text-[15px] text-info-surface-foreground flex items-start gap-2.5 leading-relaxed">
+                    <Lightbulb
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
                     <span>{current.explanation}</span>
                   </div>
                 )}
 
                 {citation && (
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium text-foreground">
-                    <BookMarked className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-3.5 py-1 text-xs font-medium text-foreground">
+                    <BookMarked
+                      className="h-3.5 w-3.5 text-primary"
+                      aria-hidden="true"
+                    />
                     <span>Nguồn: {citation}</span>
                   </div>
                 )}
               </div>
 
-              <p className="text-xs text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 Phím tắt: Space để lật · ← / → để chuyển thẻ
               </p>
             </div>

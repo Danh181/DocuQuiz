@@ -61,7 +61,7 @@ export class ApiError extends Error {
 const ACCESS_TOKEN_KEY = "docuquiz_access_token";
 const REFRESH_TOKEN_KEY = "docuquiz_refresh_token";
 const DEFAULT_TIMEOUT_MS = 30_000;
-const DEFAULT_UPLOAD_TIMEOUT_MS = 180_000;
+const DEFAULT_UPLOAD_TIMEOUT_MS = 300_000;
 
 const authFailureListeners = new Set<() => void>();
 

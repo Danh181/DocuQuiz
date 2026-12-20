@@ -24,6 +24,7 @@ import {
   Star,
   Trash2,
   User,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -50,9 +51,11 @@ import { ApiError } from "@/lib/api";
 import {
   cn,
   formatDate,
+  getCorrectIndices,
   getOptionLetter,
   getReportReasonLabel,
   getSourceTypeLabel,
+  isMultiSelectQuestion,
 } from "@/lib/utils";
 import { deckService, exploreService, questionService } from "@/services";
 import type {
@@ -126,7 +129,7 @@ export function DeckWorkspace({
     React.useState<QuestionResponse | null>(null);
   const [qContent, setQContent] = React.useState("");
   const [qOptions, setQOptions] = React.useState<string[]>(["", "", "", ""]);
-  const [qCorrectIndex, setQCorrectIndex] = React.useState(0);
+  const [qCorrectIndices, setQCorrectIndices] = React.useState<number[]>([0]);
   const [qExplanation, setQExplanation] = React.useState("");
   const [qSourceRef, setQSourceRef] = React.useState("");
   const [isSavingQuestion, setIsSavingQuestion] = React.useState(false);
@@ -274,7 +277,7 @@ export function DeckWorkspace({
     setEditingQuestion(null);
     setQContent("");
     setQOptions(["", "", "", ""]);
-    setQCorrectIndex(0);
+    setQCorrectIndices([0]);
     setQExplanation("");
     setQSourceRef("");
     setQuestionModalOpen(true);
@@ -284,10 +287,31 @@ export function DeckWorkspace({
     setEditingQuestion(q);
     setQContent(q.content);
     setQOptions([...q.options]);
-    setQCorrectIndex(q.correctOptionIndex);
+    setQCorrectIndices(getCorrectIndices(q));
     setQExplanation(q.explanation ?? "");
     setQSourceRef(q.sourceReference ?? "");
     setQuestionModalOpen(true);
+  };
+
+  const toggleQCorrectIndex = (idx: number) => {
+    setQCorrectIndices((prev) => {
+      if (prev.includes(idx)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((i) => i !== idx);
+      }
+      return [...prev, idx].sort((a, b) => a - b);
+    });
+  };
+
+  const handleRemoveQOption = (idx: number) => {
+    if (qOptions.length <= 2) return;
+    setQOptions((prev) => prev.filter((_, i) => i !== idx));
+    setQCorrectIndices((prev) => {
+      const remapped = prev
+        .filter((i) => i !== idx)
+        .map((i) => (i > idx ? i - 1 : i));
+      return remapped.length > 0 ? remapped : [0];
+    });
   };
 
   const handleSaveQuestion = async (e: React.FormEvent) => {
@@ -297,15 +321,25 @@ export function DeckWorkspace({
       toast.error("Vui lòng nhập nội dung câu hỏi.");
       return;
     }
+    if (cleanedOptions.length < 2 || cleanedOptions.length > 10) {
+      toast.error("Mỗi câu hỏi phải có từ 2 đến 10 đáp án (A đến J).");
+      return;
+    }
     if (cleanedOptions.some((o) => !o)) {
       toast.error("Vui lòng điền đầy đủ nội dung các đáp án.");
       return;
     }
+    if (qCorrectIndices.length === 0) {
+      toast.error("Vui lòng chọn ít nhất 1 đáp án đúng.");
+      return;
+    }
 
+    const sortedCorrect = [...new Set(qCorrectIndices)].sort((a, b) => a - b);
     const payload: QuestionUpsertRequest = {
       content: qContent.trim(),
       options: cleanedOptions,
-      correctOptionIndex: qCorrectIndex,
+      correctOptionIndex: sortedCorrect[0],
+      correctOptionIndices: sortedCorrect,
       explanation: qExplanation.trim() || null,
       sourceReference: qSourceRef.trim() || null,
     };
@@ -601,16 +635,26 @@ export function DeckWorkspace({
           ) : (
             deck.questions.map((q, idx) => {
               const citation = q.fullSourceCitation || q.sourceReference;
+              const correctList = getCorrectIndices(q);
+              const multi = isMultiSelectQuestion(q);
               return (
                 <Card key={q.id}>
                   <CardContent className="p-5 space-y-3.5">
                     <div className="flex items-start justify-between gap-3">
-                      <p className="text-base font-semibold leading-relaxed max-w-[65ch]">
-                        <span className="mr-2 font-mono text-sm text-primary">
-                          Câu {idx + 1}.
-                        </span>
-                        {q.content}
-                      </p>
+                      <div className="space-y-1.5">
+                        {multi && (
+                          <Badge variant="ai">
+                            <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Chọn nhiều ({correctList.length} đáp án đúng)</span>
+                          </Badge>
+                        )}
+                        <p className="text-base font-semibold leading-relaxed max-w-[65ch]">
+                          <span className="mr-2 font-mono text-sm text-primary">
+                            Câu {idx + 1}.
+                          </span>
+                          {q.content}
+                        </p>
+                      </div>
 
                       {isOwner && (
                         <div className="flex shrink-0 items-center gap-1">
@@ -663,7 +707,7 @@ export function DeckWorkspace({
 
                     <div className="grid gap-2 sm:grid-cols-2">
                       {q.options.map((opt, optIdx) => {
-                        const isRight = optIdx === q.correctOptionIndex;
+                        const isRight = correctList.includes(optIdx);
                         return (
                           <div
                             key={optIdx}
@@ -827,33 +871,65 @@ export function DeckWorkspace({
             </div>
 
             <div className="space-y-2.5">
-              <Label>Các phương án (chọn nút tròn để đánh dấu đáp án đúng)</Label>
-              {qOptions.map((opt, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <button
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>
+                  Các phương án A–J ({qCorrectIndices.length} đáp án đúng — bấm
+                  chữ cái để chọn 1 hoặc nhiều)
+                </Label>
+                {qOptions.length < 10 && (
+                  <Button
                     type="button"
-                    onClick={() => setQCorrectIndex(idx)}
-                    aria-label={`Đặt đáp án ${getOptionLetter(idx)} là đáp án đúng`}
-                    className={cn(
-                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-semibold transition-colors cursor-pointer",
-                      qCorrectIndex === idx
-                        ? "border-success bg-success text-success-foreground"
-                        : "border-input bg-card text-muted-foreground hover:border-primary"
-                    )}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setQOptions((prev) => [...prev, ""])}
                   >
-                    {getOptionLetter(idx)}
-                  </button>
-                  <Input
-                    value={opt}
-                    onChange={(e) => {
-                      const next = [...qOptions];
-                      next[idx] = e.target.value;
-                      setQOptions(next);
-                    }}
-                    placeholder={`Nội dung đáp án ${getOptionLetter(idx)}`}
-                  />
-                </div>
-              ))}
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Thêm phương án</span>
+                  </Button>
+                )}
+              </div>
+              {qOptions.map((opt, idx) => {
+                const isSelected = qCorrectIndices.includes(idx);
+                return (
+                  <div key={idx} className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleQCorrectIndex(idx)}
+                      aria-pressed={isSelected}
+                      aria-label={`Đánh dấu đáp án ${getOptionLetter(idx)} đúng`}
+                      className={cn(
+                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-semibold transition-colors cursor-pointer",
+                        isSelected
+                          ? "border-success bg-success text-success-foreground"
+                          : "border-input bg-card text-muted-foreground hover:border-primary"
+                      )}
+                    >
+                      {getOptionLetter(idx)}
+                    </button>
+                    <Input
+                      value={opt}
+                      onChange={(e) => {
+                        const next = [...qOptions];
+                        next[idx] = e.target.value;
+                        setQOptions(next);
+                      }}
+                      placeholder={`Nội dung đáp án ${getOptionLetter(idx)}`}
+                    />
+                    {qOptions.length > 2 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 shrink-0 text-muted-foreground hover:bg-destructive-surface hover:text-destructive"
+                        onClick={() => handleRemoveQOption(idx)}
+                        aria-label={`Xóa phương án ${getOptionLetter(idx)}`}
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

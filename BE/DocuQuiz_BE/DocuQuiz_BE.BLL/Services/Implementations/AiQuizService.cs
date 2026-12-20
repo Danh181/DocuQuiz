@@ -13,6 +13,9 @@ namespace DocuQuiz_BE.BLL.Services.Implementations;
 public partial class AiQuizService : IAiQuizService
 {
     private const int CurrentTocCacheVersion = 4;
+    private const int MaxQuestionsPerDocBatch = 35;
+    private const int MaxQuestionsPerImageBatch = 30;
+    private const int MaxConcurrentAiBatches = 2;
 
     private static readonly HashSet<string> AllowedDifficulties = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -112,43 +115,21 @@ public partial class AiQuizService : IAiQuizService
         CancellationToken cancellationToken = default)
     {
         ValidateDeckMetadata(command.Title, command.Description, command.IsPublic);
-        if (command.MaxQuestions is < 5 or > 50)
+        if (command.MaxQuestions is < 5 or > 100)
         {
-            throw new BadRequestException("MaxQuestions phải nằm trong khoảng từ 5 đến 50.");
+            throw new BadRequestException("MaxQuestions phải nằm trong khoảng từ 5 đến 100.");
         }
 
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
-        var extracted = DocumentParser.ExtractFullContent(command.File);
+        var batches = DocumentParser.ExtractFullContentBatches(command.File, command.MaxQuestions);
         var sourceDocName = ResolveDocumentName(command.SourceDocumentName, command.File.FileName);
 
-        // Route by detected document kind (TextBased vs ScannedPdf / ImageOnlyDocx).
-        // If Gemini fails or times out, ExternalServiceException is thrown and quota is NOT deducted.
-        IReadOnlyList<GeneratedQuestionItem> generated = extracted.Kind switch
-        {
-            DocumentContentKind.TextBased => await _geminiApiClient.ParseDocWithKeyAsync(
-                extracted.Text!,
-                command.MaxQuestions,
-                sourceDocName,
-                cancellationToken),
-
-            DocumentContentKind.ScannedPdf when extracted.PdfBytes is not null => await _geminiApiClient.ParseDocWithKeyFromPdfAsync(
-                extracted.PdfBytes,
-                extracted.StartPage,
-                extracted.EndPage,
-                command.MaxQuestions,
-                sourceDocName,
-                cancellationToken),
-
-            _ when extracted.Images is { Count: > 0 } => await _geminiApiClient.GenerateFromImagesAsync(
-                extracted.Images,
-                command.MaxQuestions,
-                "Medium",
-                "auto",
-                sourceDocName,
-                cancellationToken),
-
-            _ => throw new BadRequestException("Không trích xuất được nội dung hợp lệ từ tài liệu.")
-        };
+        var countsPerBatch = DistributeCountsEvenly(command.MaxQuestions, batches.Count);
+        var generated = await RunBatchedGenerationAsync(
+            batches.Select((batch, idx) => (batch, countsPerBatch[idx])).ToList(),
+            (item, ct) => ParseDocWithKeyBatchAsync(command.File.Content, item.batch, item.Item2, sourceDocName, ct),
+            command.MaxQuestions,
+            cancellationToken);
 
         return await CommitGeneratedDeckAndConsumeQuotaAsync(
             user,
@@ -168,21 +149,25 @@ public partial class AiQuizService : IAiQuizService
         CancellationToken cancellationToken = default)
     {
         ValidateDeckMetadata(command.Title, command.Description, command.IsPublic);
-        ValidateGenerationParams(command.QuestionCount, 5, 40, command.Difficulty, command.Language);
+        ValidateGenerationParams(command.QuestionCount, 5, 100, command.Difficulty, command.Language);
 
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
-        var extracted = DocumentParser.ExtractPageRangeContent(command.File, command.StartPage, command.EndPage);
+        var desiredBatches = Math.Max(1, (int)Math.Ceiling(command.QuestionCount / (double)MaxQuestionsPerDocBatch));
+        var batches = DocumentParser.ExtractPageRangeBatches(command.File, command.StartPage, command.EndPage, desiredBatches);
         var sourceDocName = ResolveDocumentName(command.SourceDocumentName, command.File.FileName);
 
-        // Route by detected document kind (TextBased vs ScannedPdf / ImageOnlyDocx).
-        // If Gemini fails or times out, ExternalServiceException is thrown and quota is NOT deducted.
-        var generated = await GenerateForRawExtractedAsync(
-            command.File.Content,
-            extracted,
+        var countsPerBatch = DistributeCountsEvenly(command.QuestionCount, batches.Count);
+        var generated = await RunBatchedGenerationAsync(
+            batches.Select((batch, idx) => (batch, countsPerBatch[idx])).ToList(),
+            (item, ct) => GenerateForRawExtractedAsync(
+                command.File.Content,
+                item.batch,
+                item.Item2,
+                command.Difficulty,
+                command.Language,
+                sourceDocName,
+                ct),
             command.QuestionCount,
-            command.Difficulty,
-            command.Language,
-            sourceDocName,
             cancellationToken);
 
         return await CommitGeneratedDeckAndConsumeQuotaAsync(
@@ -203,20 +188,39 @@ public partial class AiQuizService : IAiQuizService
         CancellationToken cancellationToken = default)
     {
         ValidateDeckMetadata(command.Title, command.Description, command.IsPublic);
-        ValidateGenerationParams(command.QuestionCount, 5, 30, command.Difficulty, command.Language);
+        ValidateGenerationParams(command.QuestionCount, 5, 60, command.Difficulty, command.Language);
 
         var validatedImages = DocumentParser.ValidateImageFiles(command.Images);
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
         var sourceDocName = ResolveDocumentName(command.SourceDocumentName, fallbackFileName: null);
 
-        // If Gemini fails or times out, ExternalServiceException is thrown and quota is NOT deducted.
-        var generated = await _geminiApiClient.GenerateFromImagesAsync(
-            validatedImages,
-            command.QuestionCount,
-            command.Difficulty,
-            command.Language,
-            sourceDocName,
-            cancellationToken);
+        IReadOnlyList<GeneratedQuestionItem> generated;
+        if (command.QuestionCount <= MaxQuestionsPerImageBatch)
+        {
+            generated = await _geminiApiClient.GenerateFromImagesAsync(
+                validatedImages,
+                command.QuestionCount,
+                command.Difficulty,
+                command.Language,
+                sourceDocName,
+                cancellationToken);
+        }
+        else
+        {
+            var imageGroups = SplitImagesIntoBatches(validatedImages, batchCount: 2);
+            var countsPerBatch = DistributeCountsEvenly(command.QuestionCount, imageGroups.Count);
+            generated = await RunBatchedGenerationAsync(
+                imageGroups.Select((imgs, idx) => (imgs, countsPerBatch[idx])).ToList(),
+                (item, ct) => _geminiApiClient.GenerateFromImagesAsync(
+                    item.imgs,
+                    item.Item2,
+                    command.Difficulty,
+                    command.Language,
+                    sourceDocName,
+                    ct),
+                command.QuestionCount,
+                cancellationToken);
+        }
 
         return await CommitGeneratedDeckAndConsumeQuotaAsync(
             user,
@@ -228,6 +232,188 @@ public partial class AiQuizService : IAiQuizService
             command.ReplaceDeckId,
             generated,
             cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<GeneratedQuestionItem>> ParseDocWithKeyBatchAsync(
+        byte[] originalFileBytes,
+        ExtractedDocumentContent extracted,
+        int maxQuestions,
+        string? sourceDocName,
+        CancellationToken cancellationToken)
+    {
+        if (extracted.Kind == DocumentContentKind.TextBased)
+        {
+            return await _geminiApiClient.ParseDocWithKeyAsync(
+                extracted.Text!,
+                maxQuestions,
+                sourceDocName,
+                cancellationToken);
+        }
+
+        if (extracted.Kind == DocumentContentKind.ScannedPdf && extracted.PdfBytes is not null)
+        {
+            try
+            {
+                return await _geminiApiClient.ParseDocWithKeyFromPdfAsync(
+                    extracted.PdfBytes,
+                    extracted.StartPage,
+                    extracted.EndPage,
+                    maxQuestions,
+                    sourceDocName,
+                    cancellationToken);
+            }
+            catch (ExternalServiceException ex) when (IsRecoverablePdfFormatError(ex.Message))
+            {
+                var pages = Enumerable.Range(extracted.StartPage, extracted.EndPage - extracted.StartPage + 1).ToList();
+                var fallbackImages = DocumentParser.TryExtractPdfPageImages(originalFileBytes, pages, maxImages: 12);
+                if (fallbackImages.Count > 0)
+                {
+                    return await _geminiApiClient.GenerateFromImagesAsync(
+                        fallbackImages,
+                        maxQuestions,
+                        "Medium",
+                        "auto",
+                        sourceDocName,
+                        cancellationToken);
+                }
+                throw;
+            }
+        }
+
+        if (extracted.Images is { Count: > 0 })
+        {
+            return await _geminiApiClient.GenerateFromImagesAsync(
+                extracted.Images,
+                maxQuestions,
+                "Medium",
+                "auto",
+                sourceDocName,
+                cancellationToken);
+        }
+
+        throw new BadRequestException("Không trích xuất được nội dung hợp lệ từ tài liệu.");
+    }
+
+    private async Task<IReadOnlyList<GeneratedQuestionItem>> RunBatchedGenerationAsync<TBatch>(
+        IReadOnlyList<TBatch> batches,
+        Func<TBatch, CancellationToken, Task<IReadOnlyList<GeneratedQuestionItem>>> generator,
+        int maxTotalQuestions,
+        CancellationToken cancellationToken)
+    {
+        if (batches.Count == 1)
+        {
+            var singleResult = await generator(batches[0], cancellationToken);
+            return DeduplicateAndTrimQuestions(singleResult, maxTotalQuestions);
+        }
+
+        using var gate = new SemaphoreSlim(MaxConcurrentAiBatches);
+        var batchResults = new IReadOnlyList<GeneratedQuestionItem>?[batches.Count];
+        var batchErrors = new Exception?[batches.Count];
+
+        var tasks = batches.Select(async (batch, idx) =>
+        {
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                batchResults[idx] = await generator(batch, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                batchErrors[idx] = ex;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        await Task.WhenAll(tasks);
+
+        var merged = new List<GeneratedQuestionItem>(maxTotalQuestions);
+        foreach (var items in batchResults)
+        {
+            if (items is { Count: > 0 })
+            {
+                merged.AddRange(items);
+            }
+        }
+
+        var deduplicated = DeduplicateAndTrimQuestions(merged, maxTotalQuestions);
+        if (deduplicated.Count == 0)
+        {
+            var firstError = batchErrors.FirstOrDefault(e => e is not null);
+            if (firstError is not null)
+            {
+                throw firstError;
+            }
+
+            throw new ExternalServiceException("AI không tạo được câu hỏi hợp lệ từ nội dung này. Lượt sử dụng của bạn không bị trừ.");
+        }
+
+        return deduplicated;
+    }
+
+    private static IReadOnlyList<GeneratedQuestionItem> DeduplicateAndTrimQuestions(
+        IReadOnlyList<GeneratedQuestionItem> items,
+        int maxTotal)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unique = new List<GeneratedQuestionItem>(Math.Min(items.Count, maxTotal));
+
+        foreach (var q in items)
+        {
+            var normalized = string.Join(' ', q.Content.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            if (seen.Add(normalized))
+            {
+                unique.Add(q);
+                if (unique.Count >= maxTotal)
+                {
+                    break;
+                }
+            }
+        }
+
+        return unique;
+    }
+
+    private static int[] DistributeCountsEvenly(int totalCount, int batchCount)
+    {
+        var count = Math.Max(1, batchCount);
+        var result = new int[count];
+        var baseSize = totalCount / count;
+        var remainder = totalCount % count;
+
+        for (var i = 0; i < count; i++)
+        {
+            result[i] = Math.Max(1, baseSize + (i < remainder ? 1 : 0));
+        }
+
+        return result;
+    }
+
+    private static List<IReadOnlyList<(string MimeType, byte[] Content)>> SplitImagesIntoBatches(
+        IReadOnlyList<(string MimeType, byte[] Content)> images,
+        int batchCount)
+    {
+        if (images.Count <= 1 || batchCount <= 1)
+        {
+            return [images, images];
+        }
+
+        var actualBatches = Math.Min(batchCount, images.Count);
+        var baseSize = images.Count / actualBatches;
+        var remainder = images.Count % actualBatches;
+
+        var groups = new List<IReadOnlyList<(string MimeType, byte[] Content)>>(actualBatches);
+        var offset = 0;
+        for (var i = 0; i < actualBatches; i++)
+        {
+            var size = baseSize + (i < remainder ? 1 : 0);
+            groups.Add(images.Skip(offset).Take(size).ToList());
+            offset += size;
+        }
+
+        return groups;
     }
 
     private async Task<IReadOnlyList<GeneratedQuestionItem>> GenerateForRawExtractedAsync(
@@ -483,7 +669,8 @@ public partial class AiQuizService : IAiQuizService
                 DeckId = targetDeck.Id,
                 Content = item.Content,
                 OptionsJson = EntityMapper.SerializeOptions(item.Options),
-                CorrectOptionIndex = item.CorrectOptionIndex,
+                CorrectOptionIndex = item.CorrectOptionIndices[0],
+                CorrectOptionIndicesJson = EntityMapper.SerializeCorrectIndices(item.CorrectOptionIndices),
                 Explanation = item.Explanation,
                 SourceReference = item.SourceReference,
                 OrderIndex = idx

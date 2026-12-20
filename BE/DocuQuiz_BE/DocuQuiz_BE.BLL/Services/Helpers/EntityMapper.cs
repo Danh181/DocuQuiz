@@ -35,12 +35,17 @@ public static class EntityMapper
     public static QuestionResponse ToQuestionResponse(Question question, string? sourceDocumentName = null)
     {
         var options = DeserializeOptions(question.OptionsJson);
+        var correctIndices = DeserializeCorrectIndices(question.CorrectOptionIndicesJson, question.CorrectOptionIndex, options.Count);
+        var primaryIndex = correctIndices.Count > 0 ? correctIndices[0] : question.CorrectOptionIndex;
+
         return new QuestionResponse(
             question.Id,
             question.DeckId,
             question.Content,
             options,
-            question.CorrectOptionIndex,
+            primaryIndex,
+            correctIndices,
+            correctIndices.Count > 1,
             question.Explanation,
             question.SourceReference,
             BuildFullSourceCitation(sourceDocumentName, question.SourceReference),
@@ -109,6 +114,39 @@ public static class EntityMapper
 
     public static string SerializeOptions(IEnumerable<string> options)
         => JsonSerializer.Serialize(options.Select(o => o.Trim()).ToList());
+
+    public static string SerializeCorrectIndices(IEnumerable<int> indices)
+        => JsonSerializer.Serialize(indices.Distinct().OrderBy(i => i).ToList());
+
+    public static IReadOnlyList<int> DeserializeCorrectIndices(string? indicesJson, int fallbackIndex, int optionsCount)
+    {
+        if (!string.IsNullOrWhiteSpace(indicesJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<int>>(indicesJson);
+                if (parsed is { Count: > 0 })
+                {
+                    var valid = parsed
+                        .Where(i => i >= 0 && (optionsCount == 0 || i < optionsCount))
+                        .Distinct()
+                        .OrderBy(i => i)
+                        .ToList();
+
+                    if (valid.Count > 0)
+                    {
+                        return valid;
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to legacy single CorrectOptionIndex
+            }
+        }
+
+        return fallbackIndex >= 0 ? [fallbackIndex] : [];
+    }
 
     public static IReadOnlyList<string> DeserializeOptions(string optionsJson)
     {

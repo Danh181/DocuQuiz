@@ -26,7 +26,7 @@ public sealed class ParseDocWithKeyFormRequest : IValidatableObject
 
     public bool IsPublic { get; set; }
 
-    [Range(5, 50, ErrorMessage = "MaxQuestions phải từ 5 đến 50.")]
+    [Range(5, 100, ErrorMessage = "MaxQuestions phải từ 5 đến 100.")]
     public int MaxQuestions { get; set; } = 20;
 
     public Guid? ReplaceDeckId { get; set; }
@@ -68,7 +68,7 @@ public sealed class GenerateFromRawDocFormRequest : IValidatableObject
     [Range(1, 10000, ErrorMessage = "EndPage phải từ 1 trở lên.")]
     public int EndPage { get; set; } = 1;
 
-    [Range(5, 40, ErrorMessage = "QuestionCount phải từ 5 đến 40.")]
+    [Range(5, 100, ErrorMessage = "QuestionCount phải từ 5 đến 100.")]
     public int QuestionCount { get; set; } = 15;
 
     [RegularExpression("^(Easy|Medium|Hard)$", ErrorMessage = "Difficulty chỉ chấp nhận: Easy, Medium, Hard.")]
@@ -92,9 +92,9 @@ public sealed class GenerateFromRawDocFormRequest : IValidatableObject
         {
             yield return new ValidationResult("EndPage phải lớn hơn hoặc bằng StartPage.", [nameof(EndPage)]);
         }
-        else if (EndPage - StartPage + 1 > 50)
+        else if (EndPage - StartPage + 1 > DocumentParser.MaxRawDocPageSpan)
         {
-            yield return new ValidationResult("Chỉ được chọn tối đa 50 trang mỗi lượt.", [nameof(EndPage)]);
+            yield return new ValidationResult($"Chỉ được chọn tối đa {DocumentParser.MaxRawDocPageSpan} trang mỗi lượt.", [nameof(EndPage)]);
         }
 
         if (ReplaceDeckId.HasValue && ReplaceDeckId.Value == Guid.Empty)
@@ -123,7 +123,7 @@ public sealed class GenerateFromImagesFormRequest : IValidatableObject
 
     public bool IsPublic { get; set; }
 
-    [Range(5, 30, ErrorMessage = "QuestionCount phải từ 5 đến 30.")]
+    [Range(5, 60, ErrorMessage = "QuestionCount phải từ 5 đến 60.")]
     public int QuestionCount { get; set; } = 10;
 
     [RegularExpression("^(Easy|Medium|Hard)$", ErrorMessage = "Difficulty chỉ chấp nhận: Easy, Medium, Hard.")]

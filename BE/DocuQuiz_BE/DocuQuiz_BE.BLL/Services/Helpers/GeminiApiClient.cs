@@ -11,7 +11,7 @@ namespace DocuQuiz_BE.BLL.Services.Helpers;
 public sealed record GeneratedQuestionItem(
     string Content,
     IReadOnlyList<string> Options,
-    int CorrectOptionIndex,
+    IReadOnlyList<int> CorrectOptionIndices,
     string? Explanation,
     string? SourceReference);
 
@@ -105,11 +105,15 @@ public class GeminiApiClient : IGeminiApiClient
                             type = "ARRAY",
                             items = new { type = "STRING" }
                         },
-                        correctOptionIndex = new { type = "INTEGER" },
+                        correctOptionIndices = new
+                        {
+                            type = "ARRAY",
+                            items = new { type = "INTEGER" }
+                        },
                         explanation = new { type = "STRING" },
                         sourceReference = new { type = "STRING", nullable = true }
                     },
-                    required = new[] { "content", "options", "correctOptionIndex", "explanation" }
+                    required = new[] { "content", "options", "correctOptionIndices", "explanation" }
                 }
             }
         },
@@ -185,12 +189,11 @@ public class GeminiApiClient : IGeminiApiClient
             Bạn là hệ thống trích xuất câu hỏi trắc nghiệm chính xác cao cho ứng dụng DocuQuiz.
             Hãy đọc nội dung tài liệu có sẵn câu hỏi & đáp án dưới đây và trích xuất tối đa {{maxQuestions}} câu hỏi trắc nghiệm.
             Yêu cầu bắt buộc:
-            {{docLine}}- Giữ đúng nội dung câu hỏi và đáp án đúng theo tài liệu gốc.
-            - Mỗi câu hỏi có chính xác 4 đáp án trong mảng "options" (không kèm ký tự A., B., C., D. ở đầu nếu đã tách rõ).
-            - "correctOptionIndex" là chỉ số 0-based (0, 1, 2, hoặc 3).
+            {{docLine}}- Giữ đúng nội dung câu hỏi, toàn bộ các phương án (từ 2 đến tối đa 10 phương án A–J, không kèm ký tự A., B., C.... ở đầu nếu đã tách rõ) và đầy đủ đáp án đúng theo tài liệu gốc.
+            - "correctOptionIndices": mảng các chỉ số 0-based của đáp án đúng (1 phần tử nếu câu chọn 1 đáp án, nhiều phần tử nếu câu chọn nhiều đáp án đúng, ví dụ [0] hoặc [0, 2, 4]).
             - "explanation": giải thích ngắn gọn và TỰ ĐỦ NGHĨA để người học dù không có file gốc vẫn hiểu vì sao đáp án đó đúng.
             - "sourceReference": ghi vị trí chính xác của câu hỏi trong tài liệu dựa trên mốc "--- Trang X ---", chương/mục hoặc số câu gốc nếu thấy rõ (ví dụ: "Chương 2, Mục 1, Trang 30" hoặc "Trang 5"). Tuyệt đối KHÔNG tự bịa số trang/chương; nếu không xác định được thì trả null.
-            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndex":0,"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
+            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndices":[0],"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
 
             Nội dung tài liệu:
             {{documentText}}
@@ -217,11 +220,11 @@ public class GeminiApiClient : IGeminiApiClient
             File PDF đính kèm là tài liệu dạng scan (từ trang PDF {{startPage}} đến {{endPage}}).
             Hãy đọc kỹ nội dung trong các trang PDF và trích xuất tối đa {{maxQuestions}} câu hỏi trắc nghiệm đã có sẵn đáp án (nếu tài liệu chưa đánh dấu đáp án thì tự xác định đáp án đúng chính xác).
             Yêu cầu bắt buộc:
-            {{docLine}}- Mỗi câu hỏi có chính xác 4 đáp án trong mảng "options" (không kèm ký tự A., B., C., D. ở đầu nếu đã tách rõ).
-            - "correctOptionIndex" là chỉ số 0-based (0, 1, 2, hoặc 3).
+            {{docLine}}- Giữ đầy đủ các phương án gốc của từng câu (từ 2 đến tối đa 10 phương án A–J, không kèm ký tự A., B., C.... ở đầu nếu đã tách rõ).
+            - "correctOptionIndices": mảng các chỉ số 0-based của tất cả đáp án đúng (1 phần tử nếu chọn 1, nhiều phần tử nếu chọn nhiều đáp án, ví dụ [1] hoặc [0, 3]).
             - "explanation": giải thích ngắn gọn và TỰ ĐỦ NGHĨA để người học dù không có file gốc vẫn hiểu vì sao đáp án đó đúng.
             - "sourceReference": ghi chương, mục và số trang in trên trang sách (nếu thấy rõ trên trang scan, ví dụ "Chương 2, Mục 1, Trang 30"); nếu không thấy rõ thì trả null, tuyệt đối không bịa.
-            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndex":0,"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
+            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndices":[0],"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
             """;
 
         var parts = new object[]
@@ -249,21 +252,23 @@ public class GeminiApiClient : IGeminiApiClient
         CancellationToken cancellationToken = default)
     {
         var langInstruction = ResolveLanguageInstruction(language);
+        var difficultyRules = BuildDifficultyPromptRules(difficulty, questionCount);
         var docLine = string.IsNullOrWhiteSpace(sourceDocumentName)
             ? string.Empty
             : $"- Tên tài liệu gốc: {sourceDocumentName}\n";
 
         var prompt = $$"""
             Bạn là trợ lý học tập AI của DocuQuiz.
-            Dựa hoàn toàn vào nội dung giáo trình dưới đây, hãy tạo chính xác {{questionCount}} câu hỏi trắc nghiệm chất lượng cao.
+            Dựa hoàn toàn vào nội dung giáo trình dưới đây, hãy tạo chính xác {{questionCount}} câu hỏi trắc nghiệm chất lượng cao, bám sát 100% kiến thức trong tài liệu.
             {{docLine}}- Ngôn ngữ câu hỏi, đáp án và giải thích: {{langInstruction}}
-            - Mức độ khó: {{difficulty}}
-            - Mỗi câu hỏi phải có chính xác 4 phương án trong "options" (3 phương án nhiễu hợp lý, 1 đáp án đúng duy nhất).
-            - "correctOptionIndex" là số nguyên từ 0 đến 3.
+            - Mức độ khó & cấu trúc câu hỏi:
+            {{difficultyRules}}
+            - Không kèm ký tự A., B., C.... ở đầu mỗi chuỗi trong mảng "options", các phương án không được trùng nhau (tối đa 10 phương án/câu).
+            - "correctOptionIndices": mảng các chỉ số 0-based của đáp án đúng (ví dụ [1] cho câu 1 đáp án, hoặc [0, 2, 4] cho câu chọn nhiều đáp án đúng).
             - Diễn đạt câu hỏi, đáp án và giải thích bằng văn phong tự nhiên (paraphrase), không sao chép nguyên văn cả đoạn sách dài.
             - "explanation": giải thích súc tích, TỰ ĐỦ NGHĨA bằng ngôn ngữ yêu cầu (người không có sách đọc vẫn hiểu trọn vẹn lý do đúng).
             - "sourceReference": trích vị trí chính xác chứa kiến thức của đáp án đúng dựa theo tên chương, mục và mốc "--- Trang X ---" / "--- Phần X ---" xuất hiện trong văn bản (ví dụ: "Chương 2, Mục 1, Trang 30"). Tuyệt đối KHÔNG tự bịa số trang hay mục; nếu không có thông tin thì trả null.
-            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndex":0,"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
+            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndices":[0],"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
 
             Nội dung chương/tài liệu:
             {{chapterText}}
@@ -284,6 +289,7 @@ public class GeminiApiClient : IGeminiApiClient
         CancellationToken cancellationToken = default)
     {
         var langInstruction = ResolveLanguageInstruction(language);
+        var difficultyRules = BuildDifficultyPromptRules(difficulty, questionCount);
         var docLine = string.IsNullOrWhiteSpace(sourceDocumentName)
             ? string.Empty
             : $"- Tên tài liệu gốc: {sourceDocumentName}\n";
@@ -293,13 +299,14 @@ public class GeminiApiClient : IGeminiApiClient
             File PDF đính kèm là đoạn giáo trình dạng ảnh scan được cắt từ trang PDF {{startPage}} đến trang PDF {{endPage}}.
             Hãy đọc trực tiếp nội dung trong các trang sách đính kèm và tạo chính xác {{questionCount}} câu hỏi trắc nghiệm chất lượng cao, bám sát 100% kiến thức trong trang sách.
             {{docLine}}- Ngôn ngữ câu hỏi, đáp án và giải thích: {{langInstruction}}
-            - Mức độ khó: {{difficulty}}
-            - Mỗi câu hỏi phải có chính xác 4 phương án trong "options" (3 phương án nhiễu hợp lý, 1 đáp án đúng duy nhất).
-            - "correctOptionIndex" là số nguyên từ 0 đến 3.
+            - Mức độ khó & cấu trúc câu hỏi:
+            {{difficultyRules}}
+            - Không kèm ký tự A., B., C.... ở đầu mỗi chuỗi trong mảng "options", các phương án không được trùng nhau (tối đa 10 phương án/câu).
+            - "correctOptionIndices": mảng các chỉ số 0-based của đáp án đúng (ví dụ [1] cho câu 1 đáp án, hoặc [0, 2, 4] cho câu chọn nhiều đáp án đúng).
             - Diễn đạt câu hỏi, đáp án và giải thích bằng văn phong tự nhiên (paraphrase), không sao chép nguyên văn cả đoạn sách dài.
             - "explanation": giải thích súc tích, TỰ ĐỦ NGHĨA bằng ngôn ngữ yêu cầu (người không có sách đọc vẫn hiểu trọn vẹn lý do đúng).
             - "sourceReference": ghi chính xác tên chương, mục và số trang in hiển thị trên trang sách scan (ví dụ: "Chương mở đầu, Mục I.1, Trang 9" hoặc "Chương 2, Mục 1, Trang 30"). Tuyệt đối KHÔNG tự bịa; nếu không thấy rõ thì trả null.
-            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndex":0,"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
+            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndices":[0],"explanation":"...","sourceReference":"Chương 2, Mục 1, Trang 30"}]}.
             """;
 
         var parts = new object[]
@@ -327,6 +334,7 @@ public class GeminiApiClient : IGeminiApiClient
         CancellationToken cancellationToken = default)
     {
         var langInstruction = ResolveLanguageInstruction(language);
+        var difficultyRules = BuildDifficultyPromptRules(difficulty, questionCount);
         var docLine = string.IsNullOrWhiteSpace(sourceDocumentName)
             ? string.Empty
             : $"- Tên tài liệu gốc: {sourceDocumentName}\n";
@@ -335,12 +343,15 @@ public class GeminiApiClient : IGeminiApiClient
             Bạn là trợ lý học tập AI của DocuQuiz.
             Hãy đọc nội dung từ các hình ảnh đính kèm (đề cương, slide, trang sách) và tạo tối đa {{questionCount}} câu hỏi trắc nghiệm bám sát nội dung ảnh.
             {{docLine}}- Ngôn ngữ câu hỏi, đáp án và giải thích: {{langInstruction}}
-            - Mức độ khó: {{difficulty}}
-            - Nếu ảnh đã có sẵn câu hỏi và đáp án thì ưu tiên trích xuất chính xác.
-            - Mỗi câu hỏi có chính xác 4 phương án trong "options", "correctOptionIndex" từ 0 đến 3.
+            - Nếu ảnh đã có sẵn câu hỏi và đáp án thì ưu tiên trích xuất chính xác (giữ nguyên số phương án 2–10 và đầy đủ các đáp án đúng).
+            - Nếu ảnh là nội dung bài học/slide thô thì áp dụng mức độ khó & cấu trúc sau:
+            {{difficultyRules}}
+            - Không kèm ký tự A., B., C.... ở đầu mỗi chuỗi trong mảng "options", các phương án không được trùng nhau (tối đa 10 phương án/câu).
+            - "correctOptionIndices": mảng các chỉ số 0-based của tất cả đáp án đúng (ví dụ [0] hoặc [0, 2]).
+            - Diễn đạt câu hỏi, đáp án và giải thích bằng văn phong tự nhiên (paraphrase), không sao chép nguyên văn cả đoạn sách dài.
             - "explanation": giải thích ngắn gọn và TỰ ĐỦ NGHĨA bằng ngôn ngữ yêu cầu để người học không xem ảnh vẫn hiểu được kiến thức.
             - "sourceReference": nếu trên ảnh có hiển thị tên chương/mục/tiêu đề slide hoặc số trang thì ghi rõ (ví dụ: "Chương 1, Trang 12" hoặc "Ảnh 2 - Slide 5"); nếu không thấy rõ thì trả null, tuyệt đối không bịa.
-            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndex":0,"explanation":"...","sourceReference":"Chương 1, Trang 12"}]}.
+            - Trả về JSON đúng schema {"questions":[{"content":"...","options":["...","...","...","..."],"correctOptionIndices":[0],"explanation":"...","sourceReference":"Chương 1, Trang 12"}]}.
             """;
 
         var parts = new List<object>(images.Count + 1)
@@ -682,6 +693,46 @@ public class GeminiApiClient : IGeminiApiClient
         return null;
     }
 
+    private static string BuildDifficultyPromptRules(string difficulty, int questionCount)
+    {
+        var level = difficulty.Trim().ToLowerInvariant();
+        if (level == "easy")
+        {
+            return $"""
+                  + Mức DỄ (Easy): Câu hỏi nhận biết và thông hiểu trực tiếp kiến thức nền tảng trong tài liệu.
+                  + Toàn bộ {questionCount} câu đều có CHÍNH XÁC 4 phương án (A–D) và CHÍNH XÁC 1 đáp án đúng (mảng correctOptionIndices chỉ có 1 phần tử).
+                """;
+        }
+
+        if (level == "medium")
+        {
+            var extendedCount = Math.Max(1, (int)Math.Round(questionCount * 0.35));
+            var standardCount = Math.Max(1, questionCount - extendedCount);
+            return $"""
+                  + Mức TRUNG BÌNH (Medium): Toàn bộ {questionCount} câu ở mức độ KHÓ VỪA (vận dụng, so sánh, hiểu sâu bản chất trong tài liệu; phương án nhiễu hợp lý, khó loại trừ hơn mức Dễ).
+                  + Toàn bộ {questionCount} câu đều chỉ có CHÍNH XÁC 1 đáp án đúng (mảng correctOptionIndices có 1 phần tử).
+                  + Phân bổ số phương án: khoảng {standardCount} câu có 4 phương án (A–D), và khoảng {extendedCount} câu mở rộng có từ 5 đến 8 phương án (A–H, tối đa 10 A–J nếu đoạn tài liệu liệt kê nhiều ý).
+                """;
+        }
+
+        // Hard (Khó nhất — toàn bộ câu đều ở mức khó nhất, phân bổ ~50% ABCD chọn 1, ~25-30% chọn nhiều đáp án đúng, ~20-25% E-H/J chọn 1)
+        var abcdSingleCount = Math.Max(1, (int)Math.Round(questionCount * 0.5));
+        var multiSelectCount = Math.Max(1, (int)Math.Round(questionCount * 0.25));
+        var extendedSingleCount = Math.Max(1, questionCount - abcdSingleCount - multiSelectCount);
+        if (abcdSingleCount + multiSelectCount + extendedSingleCount > questionCount && abcdSingleCount > 1)
+        {
+            abcdSingleCount = questionCount - multiSelectCount - extendedSingleCount;
+        }
+
+        return $"""
+              + Mức KHÓ (Hard): TOÀN BỘ {questionCount} câu đều phải ở mức ĐỘ KHÓ CAO NHẤT (phân tích sâu, tổng hợp, so sánh tinh tế, bẫy nhiễu rất sát nhau nhưng vẫn bám sát 100% kiến thức trong tài liệu gửi lên, tuyệt đối không bịa kiến thức ngoài tài liệu).
+              + Bắt buộc phân bổ đủ 3 dạng cấu trúc sau (xáo trộn thứ tự tự nhiên):
+                1) Khoảng {abcdSingleCount} câu: Trắc nghiệm 4 phương án (A–D), chọn 1 đáp án đúng (correctOptionIndices có 1 phần tử).
+                2) Khoảng {multiSelectCount} câu: Câu hỏi CHỌN NHIỀU ĐÁP ÁN ĐÚNG — có từ 2 đến 4 đáp án đúng (mảng correctOptionIndices có từ 2 đến 4 phần tử không trùng, tổng số phương án từ 5 đến 8, tối đa 10). Trong nội dung câu hỏi nhớ ghi rõ gợi ý chọn nhiều đáp án (ví dụ: "(Chọn nhiều đáp án đúng)" hoặc "(Chọn 3 đáp án đúng)").
+                3) Khoảng {extendedSingleCount} câu: Trắc nghiệm mở rộng từ 6 đến 8 phương án (A–H, tối đa 10 A–J), chọn 1 đáp án đúng (correctOptionIndices có 1 phần tử).
+            """;
+    }
+
     private static string ResolveLanguageInstruction(string language)
     {
         var normalized = language.Trim().ToLowerInvariant();
@@ -838,7 +889,7 @@ public class GeminiApiClient : IGeminiApiClient
             var valid = new List<GeneratedQuestionItem>();
             foreach (var item in rawItems)
             {
-                if (string.IsNullOrWhiteSpace(item.Content) || item.Options is null || !item.CorrectOptionIndex.HasValue)
+                if (string.IsNullOrWhiteSpace(item.Content) || item.Options is null)
                 {
                     continue;
                 }
@@ -848,13 +899,24 @@ public class GeminiApiClient : IGeminiApiClient
                     .Select(o => o.Trim())
                     .ToList();
 
-                if (cleanedOptions.Count < 2 || cleanedOptions.Count > 6)
+                if (cleanedOptions.Count < 2 || cleanedOptions.Count > 10)
                 {
                     continue;
                 }
 
-                var correctIdx = item.CorrectOptionIndex.Value;
-                if (correctIdx < 0 || correctIdx >= cleanedOptions.Count)
+                var rawIndices = item.CorrectOptionIndices is { Count: > 0 }
+                    ? item.CorrectOptionIndices
+                    : item.CorrectOptionIndex.HasValue
+                        ? [item.CorrectOptionIndex.Value]
+                        : [];
+
+                var validIndices = rawIndices
+                    .Where(idx => idx >= 0 && idx < cleanedOptions.Count)
+                    .Distinct()
+                    .OrderBy(idx => idx)
+                    .ToList();
+
+                if (validIndices.Count == 0)
                 {
                     continue;
                 }
@@ -870,7 +932,7 @@ public class GeminiApiClient : IGeminiApiClient
                 valid.Add(new GeneratedQuestionItem(
                     item.Content.Trim(),
                     cleanedOptions,
-                    correctIdx,
+                    validIndices,
                     string.IsNullOrWhiteSpace(item.Explanation) ? null : item.Explanation.Trim(),
                     sourceRef));
             }
@@ -1063,6 +1125,7 @@ public class GeminiApiClient : IGeminiApiClient
         public string? Content { get; set; }
         public List<string>? Options { get; set; }
         public int? CorrectOptionIndex { get; set; }
+        public List<int>? CorrectOptionIndices { get; set; }
         public string? Explanation { get; set; }
         public string? SourceReference { get; set; }
     }

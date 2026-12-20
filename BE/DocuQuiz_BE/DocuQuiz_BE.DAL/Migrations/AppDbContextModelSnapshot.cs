@@ -330,6 +330,12 @@ namespace DocuQuiz_BE.DAL.Migrations
                     b.Property<int>("CorrectOptionIndex")
                         .HasColumnType("integer");
 
+                    b.Property<string>("CorrectOptionIndicesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<Guid>("DeckId")
                         .HasColumnType("uuid");
 

@@ -110,6 +110,11 @@ public class AppDbContext : DbContext
                 .IsRequired()
                 .HasColumnType("jsonb");
 
+            entity.Property(q => q.CorrectOptionIndicesJson)
+                .IsRequired()
+                .HasColumnType("jsonb")
+                .HasDefaultValueSql("'[]'::jsonb");
+
             entity.Property(q => q.SourceReference)
                 .HasMaxLength(300);
 

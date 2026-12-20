@@ -52,7 +52,7 @@ import type {
 interface DraftQuestion {
   content: string;
   options: string[];
-  correctOptionIndex: number;
+  correctOptionIndices: number[];
   explanation: string;
   sourceReference: string;
 }
@@ -60,13 +60,14 @@ interface DraftQuestion {
 const createEmptyDraftQuestion = (): DraftQuestion => ({
   content: "",
   options: ["", "", "", ""],
-  correctOptionIndex: 0,
+  correctOptionIndices: [0],
   explanation: "",
   sourceReference: "",
 });
 
-const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 30 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_RAW_DOC_PAGE_SPAN = 200;
 
 const LANGUAGE_PRESETS = [
   { value: "vi", label: "Tiếng Việt" },
@@ -104,20 +105,20 @@ function CreateQuizStudioContent() {
   const [rawFile, setRawFile] = React.useState<File | null>(null);
   const [tocResult, setTocResult] = React.useState<TocScanResponse | null>(null);
   const [isScanningToc, setIsScanningToc] = React.useState(false);
-  const [startPage, setStartPage] = React.useState(1);
-  const [endPage, setEndPage] = React.useState(10);
-  const [rawCount, setRawCount] = React.useState(15);
+  const [startPage, setStartPage] = React.useState("");
+  const [endPage, setEndPage] = React.useState("");
+  const [rawCount, setRawCount] = React.useState("");
   const [rawDifficulty, setRawDifficulty] = React.useState<AiDifficulty>("Medium");
   const [rawLanguage, setRawLanguage] = React.useState<AiLanguage>("vi");
   const [rawCustomLanguage, setRawCustomLanguage] = React.useState("");
 
   // Doc with key state
   const [keyFile, setKeyFile] = React.useState<File | null>(null);
-  const [maxQuestions, setMaxQuestions] = React.useState(20);
+  const [maxQuestions, setMaxQuestions] = React.useState("");
 
   // Images state
   const [imageFiles, setImageFiles] = React.useState<File[]>([]);
-  const [imgCount, setImgCount] = React.useState(10);
+  const [imgCount, setImgCount] = React.useState("");
   const [imgDifficulty, setImgDifficulty] = React.useState<AiDifficulty>("Medium");
   const [imgLanguage, setImgLanguage] = React.useState<AiLanguage>("vi");
   const [imgCustomLanguage, setImgCustomLanguage] = React.useState("");
@@ -163,11 +164,18 @@ function CreateQuizStudioContent() {
       setTocResult(res.data);
       const firstChapter = res.data.chapters[0];
       if (firstChapter) {
-        setStartPage(firstChapter.startPage);
-        setEndPage(Math.min(firstChapter.endPage, firstChapter.startPage + 49));
+        setStartPage(String(firstChapter.startPage));
+        setEndPage(
+          String(
+            Math.min(
+              firstChapter.endPage,
+              firstChapter.startPage + MAX_RAW_DOC_PAGE_SPAN - 1
+            )
+          )
+        );
       } else {
-        setStartPage(1);
-        setEndPage(Math.min(res.data.pageCount, 50));
+        setStartPage("1");
+        setEndPage(String(Math.min(res.data.pageCount, MAX_RAW_DOC_PAGE_SPAN)));
       }
       toast.success(
         `Đã quét xong ${res.data.pageCount} trang (${res.data.chapters.length} mục/chương).`
@@ -199,8 +207,25 @@ function CreateQuizStudioContent() {
       toast.error("Vui lòng nhập tiêu đề bộ đề.");
       return;
     }
-    if (endPage < startPage || endPage - startPage + 1 > 50) {
-      toast.error("Khoảng trang phải hợp lệ và tối đa 50 trang mỗi lượt.");
+    const parsedStart = Number.parseInt(startPage, 10);
+    const parsedEnd = Number.parseInt(endPage, 10);
+    const parsedCount = Number.parseInt(rawCount, 10);
+
+    if (
+      !Number.isFinite(parsedStart) ||
+      !Number.isFinite(parsedEnd) ||
+      parsedStart < 1 ||
+      parsedEnd < parsedStart ||
+      parsedEnd - parsedStart + 1 > MAX_RAW_DOC_PAGE_SPAN
+    ) {
+      toast.error(
+        `Khoảng trang phải hợp lệ (≥ 1) và tối đa ${MAX_RAW_DOC_PAGE_SPAN} trang mỗi lượt.`
+      );
+      return;
+    }
+
+    if (!Number.isFinite(parsedCount) || parsedCount < 5 || parsedCount > 100) {
+      toast.error("Số câu hỏi phải nằm trong khoảng từ 5 đến 100.");
       return;
     }
 
@@ -225,9 +250,9 @@ function CreateQuizStudioContent() {
         fd.append("SourceDocumentName", sourceDocName.trim());
       }
       fd.append("IsPublic", String(isPublic));
-      fd.append("StartPage", String(startPage));
-      fd.append("EndPage", String(endPage));
-      fd.append("QuestionCount", String(rawCount));
+      fd.append("StartPage", String(parsedStart));
+      fd.append("EndPage", String(parsedEnd));
+      fd.append("QuestionCount", String(parsedCount));
       fd.append("Difficulty", rawDifficulty);
       fd.append("Language", resolvedLanguage);
 
@@ -262,6 +287,12 @@ function CreateQuizStudioContent() {
       return;
     }
 
+    const parsedMax = Number.parseInt(maxQuestions, 10);
+    if (!Number.isFinite(parsedMax) || parsedMax < 5 || parsedMax > 100) {
+      toast.error("Số câu trích xuất tối đa phải từ 5 đến 100.");
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
     setIsGenerating(true);
@@ -276,7 +307,7 @@ function CreateQuizStudioContent() {
         fd.append("SourceDocumentName", sourceDocName.trim());
       }
       fd.append("IsPublic", String(isPublic));
-      fd.append("MaxQuestions", String(maxQuestions));
+      fd.append("MaxQuestions", String(parsedMax));
 
       const res = await aiQuizService.parseDocWithKey(fd, controller.signal);
       updateQuota(res.data.quota);
@@ -330,6 +361,16 @@ function CreateQuizStudioContent() {
       return;
     }
 
+    const parsedImgCount = Number.parseInt(imgCount, 10);
+    if (
+      !Number.isFinite(parsedImgCount) ||
+      parsedImgCount < 5 ||
+      parsedImgCount > 60
+    ) {
+      toast.error("Số câu hỏi từ ảnh phải từ 5 đến 60.");
+      return;
+    }
+
     const resolvedLanguage =
       imgLanguage === "__custom__" ? imgCustomLanguage.trim() : imgLanguage;
     if (resolvedLanguage.length < 2) {
@@ -351,7 +392,7 @@ function CreateQuizStudioContent() {
         fd.append("SourceDocumentName", sourceDocName.trim());
       }
       fd.append("IsPublic", String(isPublic));
-      fd.append("QuestionCount", String(imgCount));
+      fd.append("QuestionCount", String(parsedImgCount));
       fd.append("Difficulty", imgDifficulty);
       fd.append("Language", resolvedLanguage);
 
@@ -391,15 +432,24 @@ function CreateQuizStudioContent() {
 
       if (!q.content.trim() || q.options.some((o) => !o.trim())) {
         toast.error(
-          `Câu ${i + 1} chưa điền đủ nội dung câu hỏi và 4 phương án.`
+          `Câu ${i + 1} chưa điền đủ nội dung câu hỏi và tất cả phương án.`
         );
+        return;
+      }
+
+      const sortedCorrect = [...new Set(q.correctOptionIndices)].sort(
+        (a, b) => a - b
+      );
+      if (sortedCorrect.length === 0) {
+        toast.error(`Câu ${i + 1} cần ít nhất 1 đáp án đúng.`);
         return;
       }
 
       filledQuestions.push({
         content: q.content.trim(),
         options: q.options.map((o) => o.trim()),
-        correctOptionIndex: q.correctOptionIndex,
+        correctOptionIndex: sortedCorrect[0],
+        correctOptionIndices: sortedCorrect,
         explanation: q.explanation.trim() || null,
         sourceReference: q.sourceReference.trim() || null,
       });
@@ -597,8 +647,8 @@ function CreateQuizStudioContent() {
                 <CardTitle>Tạo Quiz từ giáo trình PDF / DOCX (chọn chương)</CardTitle>
                 <CardDescription>
                   Quét mục lục tự động (hỗ trợ cả PDF bản scan &amp; mục con) để
-                  chọn chính xác chương hoặc khoảng trang (tối đa 50 trang/lượt,
-                  file ≤ 20 MB).
+                  chọn chính xác chương hoặc khoảng trang (tối đa 200 trang/lượt,
+                  file ≤ 30 MB).
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -619,7 +669,7 @@ function CreateQuizStudioContent() {
                       <span className="mt-1 text-sm text-muted-foreground">
                         {rawFile
                           ? `${(rawFile.size / 1024 / 1024).toFixed(2)} MB`
-                          : "Dung lượng tối đa 20 MB · Hỗ trợ PDF văn bản, PDF bản scan và DOCX"}
+                          : "Dung lượng tối đa 30 MB · Hỗ trợ PDF văn bản, PDF bản scan và DOCX"}
                       </span>
                       <input
                         id="raw-file-input"
@@ -629,7 +679,7 @@ function CreateQuizStudioContent() {
                         onChange={(e) => {
                           const file = e.target.files?.[0] ?? null;
                           if (file && file.size > MAX_DOCUMENT_BYTES) {
-                            toast.error("Dung lượng file vượt quá giới hạn tối đa 20 MB.");
+                            toast.error("Dung lượng file vượt quá giới hạn tối đa 30 MB.");
                             e.target.value = "";
                             return;
                           }
@@ -685,9 +735,13 @@ function CreateQuizStudioContent() {
                       </p>
                       <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
                         {tocResult.chapters.map((ch) => {
-                          const chapterEnd = Math.min(ch.endPage, ch.startPage + 49);
+                          const chapterEnd = Math.min(
+                            ch.endPage,
+                            ch.startPage + MAX_RAW_DOC_PAGE_SPAN - 1
+                          );
                           const chapterSelected =
-                            startPage === ch.startPage && endPage === chapterEnd;
+                            startPage === String(ch.startPage) &&
+                            endPage === String(chapterEnd);
                           return (
                             <div
                               key={ch.index}
@@ -696,8 +750,8 @@ function CreateQuizStudioContent() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setStartPage(ch.startPage);
-                                  setEndPage(chapterEnd);
+                                  setStartPage(String(ch.startPage));
+                                  setEndPage(String(chapterEnd));
                                 }}
                                 className={cn(
                                   "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors cursor-pointer",
@@ -717,18 +771,18 @@ function CreateQuizStudioContent() {
                                   {ch.sections.map((sec, sIdx) => {
                                     const secEnd = Math.min(
                                       sec.endPage,
-                                      sec.startPage + 49
+                                      sec.startPage + MAX_RAW_DOC_PAGE_SPAN - 1
                                     );
                                     const secSelected =
-                                      startPage === sec.startPage &&
-                                      endPage === secEnd;
+                                      startPage === String(sec.startPage) &&
+                                      endPage === String(secEnd);
                                     return (
                                       <button
                                         key={`${ch.index}-${sIdx}`}
                                         type="button"
                                         onClick={() => {
-                                          setStartPage(sec.startPage);
-                                          setEndPage(secEnd);
+                                          setStartPage(String(sec.startPage));
+                                          setEndPage(String(secEnd));
                                         }}
                                         className={cn(
                                           "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-colors cursor-pointer",
@@ -758,33 +812,36 @@ function CreateQuizStudioContent() {
                       <Label htmlFor="raw-start">Từ trang</Label>
                       <Input
                         id="raw-start"
-                        type="number"
-                        min={1}
-                        max={tocResult?.pageCount ?? 10000}
+                        type="text"
+                        inputMode="numeric"
                         value={startPage}
-                        onChange={(e) => setStartPage(Number(e.target.value) || 1)}
+                        onChange={(e) =>
+                          setStartPage(e.target.value.replace(/\D/g, ""))
+                        }
                       />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="raw-end">Đến trang</Label>
                       <Input
                         id="raw-end"
-                        type="number"
-                        min={startPage}
-                        max={tocResult?.pageCount ?? 10000}
+                        type="text"
+                        inputMode="numeric"
                         value={endPage}
-                        onChange={(e) => setEndPage(Number(e.target.value) || 1)}
+                        onChange={(e) =>
+                          setEndPage(e.target.value.replace(/\D/g, ""))
+                        }
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="raw-count">Số câu (5–40)</Label>
+                      <Label htmlFor="raw-count">Số câu (5–100)</Label>
                       <Input
                         id="raw-count"
-                        type="number"
-                        min={5}
-                        max={40}
+                        type="text"
+                        inputMode="numeric"
                         value={rawCount}
-                        onChange={(e) => setRawCount(Number(e.target.value) || 15)}
+                        onChange={(e) =>
+                          setRawCount(e.target.value.replace(/\D/g, ""))
+                        }
                       />
                     </div>
                     <div className="space-y-2">
@@ -880,7 +937,7 @@ function CreateQuizStudioContent() {
                       <span className="mt-1 text-sm text-muted-foreground">
                         {keyFile
                           ? `${(keyFile.size / 1024 / 1024).toFixed(2)} MB`
-                          : "Dung lượng tối đa 20 MB · Hỗ trợ PDF văn bản, PDF bản scan và DOCX"}
+                          : "Dung lượng tối đa 30 MB · Hỗ trợ PDF văn bản, PDF bản scan và DOCX"}
                       </span>
                       <input
                         id="key-file-input"
@@ -890,7 +947,7 @@ function CreateQuizStudioContent() {
                         onChange={(e) => {
                           const file = e.target.files?.[0] ?? null;
                           if (file && file.size > MAX_DOCUMENT_BYTES) {
-                            toast.error("Dung lượng file vượt quá giới hạn tối đa 20 MB.");
+                            toast.error("Dung lượng file vượt quá giới hạn tối đa 30 MB.");
                             e.target.value = "";
                             return;
                           }
@@ -902,14 +959,15 @@ function CreateQuizStudioContent() {
                   </div>
 
                   <div className="max-w-xs space-y-2">
-                    <Label htmlFor="key-max-q">Số câu trích xuất tối đa (5–50)</Label>
+                    <Label htmlFor="key-max-q">Số câu trích xuất tối đa (5–100)</Label>
                     <Input
                       id="key-max-q"
-                      type="number"
-                      min={5}
-                      max={50}
+                      type="text"
+                      inputMode="numeric"
                       value={maxQuestions}
-                      onChange={(e) => setMaxQuestions(Number(e.target.value) || 20)}
+                      onChange={(e) =>
+                        setMaxQuestions(e.target.value.replace(/\D/g, ""))
+                      }
                     />
                   </div>
 
@@ -1002,14 +1060,15 @@ function CreateQuizStudioContent() {
 
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-2">
-                      <Label htmlFor="img-count">Số câu hỏi (5–30)</Label>
+                      <Label htmlFor="img-count">Số câu hỏi (5–60)</Label>
                       <Input
                         id="img-count"
-                        type="number"
-                        min={5}
-                        max={30}
+                        type="text"
+                        inputMode="numeric"
                         value={imgCount}
-                        onChange={(e) => setImgCount(Number(e.target.value) || 10)}
+                        onChange={(e) =>
+                          setImgCount(e.target.value.replace(/\D/g, ""))
+                        }
                       />
                     </div>
                     <div className="space-y-2">
@@ -1129,40 +1188,107 @@ function CreateQuizStudioContent() {
                         />
                       </div>
 
-                      <div className="grid gap-2.5 sm:grid-cols-2">
-                        {q.options.map((opt, optIdx) => (
-                          <div key={optIdx} className="flex items-center gap-2">
-                            <button
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            Bấm chữ cái để chọn 1 hoặc nhiều đáp án đúng (hỗ trợ 2–10 phương án A–J)
+                          </span>
+                          {q.options.length < 10 && (
+                            <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
                               onClick={() => {
                                 const next = [...manualQuestions];
-                                next[qIdx] = { ...q, correctOptionIndex: optIdx };
+                                next[qIdx] = {
+                                  ...q,
+                                  options: [...q.options, ""],
+                                };
                                 setManualQuestions(next);
                               }}
-                              title="Chọn làm đáp án đúng"
-                              aria-label={`Chọn đáp án ${getOptionLetter(optIdx)} đúng`}
-                              className={cn(
-                                "flex h-9 w-9 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-semibold cursor-pointer",
-                                q.correctOptionIndex === optIdx
-                                  ? "border-success bg-success text-success-foreground"
-                                  : "border-input bg-card text-muted-foreground hover:border-primary"
-                              )}
                             >
-                              {getOptionLetter(optIdx)}
-                            </button>
-                            <Input
-                              value={opt}
-                              onChange={(e) => {
-                                const next = [...manualQuestions];
-                                const nextOpts = [...q.options];
-                                nextOpts[optIdx] = e.target.value;
-                                next[qIdx] = { ...q, options: nextOpts };
-                                setManualQuestions(next);
-                              }}
-                              placeholder={`Đáp án ${getOptionLetter(optIdx)}`}
-                            />
-                          </div>
-                        ))}
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Thêm đáp án</span>
+                            </Button>
+                          )}
+                        </div>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          {q.options.map((opt, optIdx) => {
+                            const isSelected = q.correctOptionIndices.includes(optIdx);
+                            return (
+                              <div key={optIdx} className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [...manualQuestions];
+                                    const cur = q.correctOptionIndices;
+                                    let updated: number[];
+                                    if (cur.includes(optIdx)) {
+                                      updated =
+                                        cur.length > 1
+                                          ? cur.filter((x) => x !== optIdx)
+                                          : cur;
+                                    } else {
+                                      updated = [...cur, optIdx].sort((a, b) => a - b);
+                                    }
+                                    next[qIdx] = {
+                                      ...q,
+                                      correctOptionIndices: updated,
+                                    };
+                                    setManualQuestions(next);
+                                  }}
+                                  aria-pressed={isSelected}
+                                  title="Bấm để chọn/bỏ đáp án đúng"
+                                  aria-label={`Chọn đáp án ${getOptionLetter(optIdx)} đúng`}
+                                  className={cn(
+                                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-semibold cursor-pointer",
+                                    isSelected
+                                      ? "border-success bg-success text-success-foreground"
+                                      : "border-input bg-card text-muted-foreground hover:border-primary"
+                                  )}
+                                >
+                                  {getOptionLetter(optIdx)}
+                                </button>
+                                <Input
+                                  value={opt}
+                                  onChange={(e) => {
+                                    const next = [...manualQuestions];
+                                    const nextOpts = [...q.options];
+                                    nextOpts[optIdx] = e.target.value;
+                                    next[qIdx] = { ...q, options: nextOpts };
+                                    setManualQuestions(next);
+                                  }}
+                                  placeholder={`Đáp án ${getOptionLetter(optIdx)}`}
+                                />
+                                {q.options.length > 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...manualQuestions];
+                                      const nextOpts = q.options.filter(
+                                        (_, i) => i !== optIdx
+                                      );
+                                      const remapped = q.correctOptionIndices
+                                        .filter((i) => i !== optIdx)
+                                        .map((i) => (i > optIdx ? i - 1 : i));
+                                      next[qIdx] = {
+                                        ...q,
+                                        options: nextOpts,
+                                        correctOptionIndices:
+                                          remapped.length > 0 ? remapped : [0],
+                                      };
+                                      setManualQuestions(next);
+                                    }}
+                                    aria-label={`Xóa phương án ${getOptionLetter(optIdx)}`}
+                                    className="rounded-md p-2 text-muted-foreground hover:bg-destructive-surface hover:text-destructive cursor-pointer"
+                                  >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       <div className="grid gap-3 sm:grid-cols-2">
