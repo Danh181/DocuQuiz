@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DocuQuiz_BE.BLL.Common;
 using DocuQuiz_BE.BLL.DTOs.AiQuiz;
 using DocuQuiz_BE.BLL.Exceptions;
@@ -9,16 +10,13 @@ using DocuQuiz_BE.DAL.Repositories.Interfaces;
 
 namespace DocuQuiz_BE.BLL.Services.Implementations;
 
-public class AiQuizService : IAiQuizService
+public partial class AiQuizService : IAiQuizService
 {
+    private const int CurrentTocCacheVersion = 4;
+
     private static readonly HashSet<string> AllowedDifficulties = new(StringComparer.OrdinalIgnoreCase)
     {
         "Easy", "Medium", "Hard"
-    };
-
-    private static readonly HashSet<string> AllowedLanguages = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "vi", "en"
     };
 
     private readonly IUserRepository _userRepository;
@@ -49,40 +47,63 @@ public class AiQuizService : IAiQuizService
         DocumentParser.ValidateDocumentFile(file);
         var hash = DocumentParser.ComputeSha256Hex(file.Content);
 
-        var cached = await _documentCacheRepository.GetByHashAsync(hash, cancellationToken);
+        var cached = await _documentCacheRepository.GetByHashTrackedAsync(hash, cancellationToken);
         if (cached is not null)
         {
             var cachedPayload = TryDeserializeTocCache(cached.TocJson);
-            if (cachedPayload is not null)
+            if (cachedPayload is not null &&
+                cachedPayload.TocVersion >= CurrentTocCacheVersion &&
+                cachedPayload.Chapters.Count > 0)
             {
-                return new TocScanResponse(hash, FromCache: true, cachedPayload.PageCount, cachedPayload.Chapters);
+                var docKind = string.IsNullOrWhiteSpace(cachedPayload.DocumentKind)
+                    ? DocumentContentKind.TextBased.ToString()
+                    : cachedPayload.DocumentKind;
+
+                return new TocScanResponse(hash, FromCache: true, cachedPayload.PageCount, docKind, cachedPayload.Chapters);
             }
         }
 
-        var scanned = DocumentParser.ScanToc(file);
-        var cacheJson = JsonSerializer.Serialize(new CachedTocPayload(scanned.PageCount, scanned.Chapters));
+        // Step 0 + 3-Tier TOC Detection (Bookmarks -> Explicit MỤC LỤC pages -> Chapters & Sections)
+        var probe = DocumentParser.PrepareTocProbe(file);
+        var (chapters, shouldCache) = await ResolveChaptersFromProbeAsync(probe, cancellationToken);
+        var documentKindStr = probe.DocumentKind.ToString();
 
-        if (cached is null)
+        if (shouldCache && chapters.Count > 0)
         {
-            await _documentCacheRepository.AddAsync(new DocumentCache
-            {
-                Id = Guid.NewGuid(),
-                FileHashSha256 = hash,
-                TocJson = cacheJson,
-                CreatedAt = DateTime.UtcNow
-            }, cancellationToken);
+            var cacheJson = JsonSerializer.Serialize(new CachedTocPayload(
+                CurrentTocCacheVersion,
+                probe.PageCount,
+                documentKindStr,
+                chapters));
 
             try
             {
+                if (cached is not null)
+                {
+                    cached.TocJson = cacheJson;
+                    cached.CreatedAt = DateTime.UtcNow;
+                    _documentCacheRepository.Update(cached);
+                }
+                else
+                {
+                    await _documentCacheRepository.AddAsync(new DocumentCache
+                    {
+                        Id = Guid.NewGuid(),
+                        FileHashSha256 = hash,
+                        TocJson = cacheJson,
+                        CreatedAt = DateTime.UtcNow
+                    }, cancellationToken);
+                }
+
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
             }
             catch
             {
-                // Ignore race condition if another request inserted the same SHA-256 concurrently.
+                // Ignore race condition if another request updated/inserted the same SHA-256 concurrently.
             }
         }
 
-        return new TocScanResponse(hash, FromCache: false, scanned.PageCount, scanned.Chapters);
+        return new TocScanResponse(hash, FromCache: false, probe.PageCount, documentKindStr, chapters);
     }
 
     public async Task<AiGenerateResultResponse> ParseDocWithKeyAsync(
@@ -97,16 +118,44 @@ public class AiQuizService : IAiQuizService
         }
 
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
-        var text = DocumentParser.ExtractFullText(command.File);
+        var extracted = DocumentParser.ExtractFullContent(command.File);
+        var sourceDocName = ResolveDocumentName(command.SourceDocumentName, command.File.FileName);
 
+        // Route by detected document kind (TextBased vs ScannedPdf / ImageOnlyDocx).
         // If Gemini fails or times out, ExternalServiceException is thrown and quota is NOT deducted.
-        var generated = await _geminiApiClient.ParseDocWithKeyAsync(text, command.MaxQuestions, cancellationToken);
+        IReadOnlyList<GeneratedQuestionItem> generated = extracted.Kind switch
+        {
+            DocumentContentKind.TextBased => await _geminiApiClient.ParseDocWithKeyAsync(
+                extracted.Text!,
+                command.MaxQuestions,
+                sourceDocName,
+                cancellationToken),
+
+            DocumentContentKind.ScannedPdf when extracted.PdfBytes is not null => await _geminiApiClient.ParseDocWithKeyFromPdfAsync(
+                extracted.PdfBytes,
+                extracted.StartPage,
+                extracted.EndPage,
+                command.MaxQuestions,
+                sourceDocName,
+                cancellationToken),
+
+            _ when extracted.Images is { Count: > 0 } => await _geminiApiClient.GenerateFromImagesAsync(
+                extracted.Images,
+                command.MaxQuestions,
+                "Medium",
+                "auto",
+                sourceDocName,
+                cancellationToken),
+
+            _ => throw new BadRequestException("Không trích xuất được nội dung hợp lệ từ tài liệu.")
+        };
 
         return await CommitGeneratedDeckAndConsumeQuotaAsync(
             user,
             DeckSourceType.DocWithKey,
             command.Title,
             command.Description,
+            sourceDocName,
             command.IsPublic,
             command.ReplaceDeckId,
             generated,
@@ -122,14 +171,18 @@ public class AiQuizService : IAiQuizService
         ValidateGenerationParams(command.QuestionCount, 5, 40, command.Difficulty, command.Language);
 
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
-        var sliceText = DocumentParser.ExtractPageRangeText(command.File, command.StartPage, command.EndPage);
+        var extracted = DocumentParser.ExtractPageRangeContent(command.File, command.StartPage, command.EndPage);
+        var sourceDocName = ResolveDocumentName(command.SourceDocumentName, command.File.FileName);
 
+        // Route by detected document kind (TextBased vs ScannedPdf / ImageOnlyDocx).
         // If Gemini fails or times out, ExternalServiceException is thrown and quota is NOT deducted.
-        var generated = await _geminiApiClient.GenerateFromRawTextAsync(
-            sliceText,
+        var generated = await GenerateForRawExtractedAsync(
+            command.File.Content,
+            extracted,
             command.QuestionCount,
             command.Difficulty,
             command.Language,
+            sourceDocName,
             cancellationToken);
 
         return await CommitGeneratedDeckAndConsumeQuotaAsync(
@@ -137,6 +190,7 @@ public class AiQuizService : IAiQuizService
             DeckSourceType.RawDoc,
             command.Title,
             command.Description,
+            sourceDocName,
             command.IsPublic,
             command.ReplaceDeckId,
             generated,
@@ -153,6 +207,7 @@ public class AiQuizService : IAiQuizService
 
         var validatedImages = DocumentParser.ValidateImageFiles(command.Images);
         var user = await EnsureUserCanGenerateAsync(userId, command.ReplaceDeckId, cancellationToken);
+        var sourceDocName = ResolveDocumentName(command.SourceDocumentName, fallbackFileName: null);
 
         // If Gemini fails or times out, ExternalServiceException is thrown and quota is NOT deducted.
         var generated = await _geminiApiClient.GenerateFromImagesAsync(
@@ -160,6 +215,7 @@ public class AiQuizService : IAiQuizService
             command.QuestionCount,
             command.Difficulty,
             command.Language,
+            sourceDocName,
             cancellationToken);
 
         return await CommitGeneratedDeckAndConsumeQuotaAsync(
@@ -167,10 +223,162 @@ public class AiQuizService : IAiQuizService
             DeckSourceType.Images,
             command.Title,
             command.Description,
+            sourceDocName,
             command.IsPublic,
             command.ReplaceDeckId,
             generated,
             cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<GeneratedQuestionItem>> GenerateForRawExtractedAsync(
+        byte[] originalFileBytes,
+        ExtractedDocumentContent extracted,
+        int questionCount,
+        string difficulty,
+        string language,
+        string? sourceDocName,
+        CancellationToken cancellationToken)
+    {
+        if (extracted.Kind == DocumentContentKind.TextBased)
+        {
+            return await _geminiApiClient.GenerateFromRawTextAsync(
+                extracted.Text!,
+                questionCount,
+                difficulty,
+                language,
+                sourceDocName,
+                cancellationToken);
+        }
+
+        if (extracted.Kind == DocumentContentKind.ScannedPdf && extracted.PdfBytes is not null)
+        {
+            try
+            {
+                return await _geminiApiClient.GenerateFromRawPdfAsync(
+                    extracted.PdfBytes,
+                    extracted.StartPage,
+                    extracted.EndPage,
+                    questionCount,
+                    difficulty,
+                    language,
+                    sourceDocName,
+                    cancellationToken);
+            }
+            catch (ExternalServiceException ex) when (IsRecoverablePdfFormatError(ex.Message))
+            {
+                var pages = Enumerable.Range(extracted.StartPage, extracted.EndPage - extracted.StartPage + 1).ToList();
+                var fallbackImages = DocumentParser.TryExtractPdfPageImages(originalFileBytes, pages, maxImages: 12);
+                if (fallbackImages.Count > 0)
+                {
+                    return await _geminiApiClient.GenerateFromImagesAsync(
+                        fallbackImages,
+                        questionCount,
+                        difficulty,
+                        language,
+                        sourceDocName,
+                        cancellationToken);
+                }
+                throw;
+            }
+        }
+
+        if (extracted.Images is { Count: > 0 })
+        {
+            return await _geminiApiClient.GenerateFromImagesAsync(
+                extracted.Images,
+                questionCount,
+                difficulty,
+                language,
+                sourceDocName,
+                cancellationToken);
+        }
+
+        throw new BadRequestException("Khoảng trang/chương đã chọn không có nội dung hợp lệ.");
+    }
+
+    private static bool IsRecoverablePdfFormatError(string message)
+        => message.Contains("(400)", StringComparison.Ordinal) &&
+           !message.Contains("API key", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<(IReadOnlyList<TocChapterItem> Chapters, bool ShouldCache)> ResolveChaptersFromProbeAsync(
+        TocProbeResult probe,
+        CancellationToken cancellationToken)
+    {
+        // Tier 1: Direct chapters from PDF Bookmarks or DOCX Headings
+        if (probe.DirectChapters is { Count: > 0 })
+        {
+            return (probe.DirectChapters, true);
+        }
+
+        // Tier 2 (Case TextBased): Dedicated MỤC LỤC pages found in text PDF
+        if (probe.DocumentKind == DocumentContentKind.TextBased && !string.IsNullOrWhiteSpace(probe.TocPagesText))
+        {
+            var aiChapters = await _geminiApiClient.ExtractTocFromTextAsync(
+                probe.TocPagesText,
+                probe.OffsetHintText,
+                probe.PageCount,
+                cancellationToken);
+
+            if (aiChapters.Count > 0)
+            {
+                return (aiChapters, true);
+            }
+        }
+
+        // Tier 2 (Case ScannedPdf): Send front + back pages mini-PDF (with automatic page-image fallback) to Gemini to read MỤC LỤC
+        if (probe.DocumentKind == DocumentContentKind.ScannedPdf)
+        {
+            if (probe.ProbePdfBytes is not null && probe.ProbePdfOriginalPages is { Count: > 0 })
+            {
+                var aiChapters = await _geminiApiClient.ExtractTocFromScannedPdfAsync(
+                    probe.ProbePdfBytes,
+                    probe.ProbePdfOriginalPages,
+                    probe.PageCount,
+                    cancellationToken);
+
+                if (aiChapters.Count > 0)
+                {
+                    return (aiChapters, true);
+                }
+
+                // Retry via embedded page images if Gemini rejected the sliced PDF stream
+                var retryImages = DocumentParser.TryExtractPdfPageImages(probe.ProbePdfBytes, Enumerable.Range(1, probe.ProbePdfOriginalPages.Count).ToList(), maxImages: 14);
+                if (retryImages.Count > 0)
+                {
+                    aiChapters = await _geminiApiClient.ExtractTocFromImagesAsync(
+                        retryImages,
+                        probe.ProbePdfOriginalPages,
+                        probe.PageCount,
+                        cancellationToken);
+
+                    if (aiChapters.Count > 0)
+                    {
+                        return (aiChapters, true);
+                    }
+                }
+            }
+            else if (probe.ProbeImages is { Count: > 0 } && probe.ProbePdfOriginalPages is { Count: > 0 })
+            {
+                var aiChapters = await _geminiApiClient.ExtractTocFromImagesAsync(
+                    probe.ProbeImages,
+                    probe.ProbePdfOriginalPages,
+                    probe.PageCount,
+                    cancellationToken);
+
+                if (aiChapters.Count > 0)
+                {
+                    return (aiChapters, true);
+                }
+            }
+
+            // Do NOT cache generic fallback chunks for a scanned PDF when AI TOC extraction failed!
+            return (probe.FallbackTextChapters ?? [], false);
+        }
+
+        // Tier 3 (TextBased fallback): cache only if real headings were found, not generic "Phần X (Trang ...)" chunks
+        var fallback = probe.FallbackTextChapters ?? [];
+        var looksLikeGenericChunks = fallback.Count > 0 && fallback.All(c => c.Title.StartsWith("Phần ", StringComparison.Ordinal) && c.Title.Contains("(Trang ", StringComparison.Ordinal));
+        return (fallback, !looksLikeGenericChunks);
     }
 
     private async Task<User> EnsureUserCanGenerateAsync(
@@ -205,6 +413,7 @@ public class AiQuizService : IAiQuizService
         DeckSourceType sourceType,
         string title,
         string? description,
+        string? sourceDocumentName,
         bool isPublic,
         Guid? replaceDeckId,
         IReadOnlyList<GeneratedQuestionItem> generated,
@@ -238,6 +447,7 @@ public class AiQuizService : IAiQuizService
 
                 targetDeck.Title = trimmedTitle;
                 targetDeck.Description = trimmedDesc;
+                targetDeck.SourceDocumentName = sourceDocumentName;
                 targetDeck.IsPublic = isPublic;
                 targetDeck.SourceType = sourceType;
                 _deckRepository.Update(targetDeck);
@@ -257,6 +467,7 @@ public class AiQuizService : IAiQuizService
                     OwnerId = trackedUser.Id,
                     Title = trimmedTitle,
                     Description = trimmedDesc,
+                    SourceDocumentName = sourceDocumentName,
                     SourceType = sourceType,
                     IsPublic = isPublic,
                     ShareSlug = shareSlug,
@@ -274,6 +485,7 @@ public class AiQuizService : IAiQuizService
                 OptionsJson = EntityMapper.SerializeOptions(item.Options),
                 CorrectOptionIndex = item.CorrectOptionIndex,
                 Explanation = item.Explanation,
+                SourceReference = item.SourceReference,
                 OrderIndex = idx
             }).ToList();
 
@@ -300,6 +512,38 @@ public class AiQuizService : IAiQuizService
         }
 
         return $"{SlugHelper.GenerateRandomToken(12)}-{Guid.NewGuid():N}"[..32];
+    }
+
+    private static string? ResolveDocumentName(string? explicitName, string? fallbackFileName)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitName))
+        {
+            var trimmed = explicitName.Trim();
+            return trimmed.Length > 255 ? trimmed[..255] : trimmed;
+        }
+
+        if (string.IsNullOrWhiteSpace(fallbackFileName))
+        {
+            return null;
+        }
+
+        var withoutExt = Path.GetFileNameWithoutExtension(fallbackFileName);
+        if (string.IsNullOrWhiteSpace(withoutExt))
+        {
+            return null;
+        }
+
+        var cleaned = string.Join(' ', withoutExt
+            .Replace('_', ' ')
+            .Replace('-', ' ')
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            return null;
+        }
+
+        return cleaned.Length > 255 ? cleaned[..255] : cleaned;
     }
 
     private static void ValidateDeckMetadata(string title, string? description, bool isPublic = false)
@@ -337,9 +581,10 @@ public class AiQuizService : IAiQuizService
             throw new BadRequestException("Mức độ khó chỉ chấp nhận: Easy, Medium, Hard.");
         }
 
-        if (string.IsNullOrWhiteSpace(language) || !AllowedLanguages.Contains(language.Trim()))
+        var lang = language?.Trim() ?? string.Empty;
+        if (lang.Length < 2 || lang.Length > 50 || !SafeLanguageRegex().IsMatch(lang))
         {
-            throw new BadRequestException("Ngôn ngữ chỉ chấp nhận: vi, en.");
+            throw new BadRequestException("Ngôn ngữ không hợp lệ (2–50 ký tự, ví dụ: auto, vi, en, zh, ja, ko, fr, Tiếng Nhật...).");
         }
     }
 
@@ -355,5 +600,12 @@ public class AiQuizService : IAiQuizService
         }
     }
 
-    private sealed record CachedTocPayload(int PageCount, IReadOnlyList<TocChapterItem> Chapters);
+    [GeneratedRegex(@"^[\p{L}\p{N}\s\-_()]+$")]
+    private static partial Regex SafeLanguageRegex();
+
+    private sealed record CachedTocPayload(
+        int TocVersion,
+        int PageCount,
+        string? DocumentKind,
+        IReadOnlyList<TocChapterItem> Chapters);
 }

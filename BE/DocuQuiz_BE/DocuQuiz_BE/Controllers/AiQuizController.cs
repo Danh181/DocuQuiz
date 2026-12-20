@@ -53,6 +53,7 @@ public class AiQuizController : ControllerBase
             fileData,
             request.Title,
             request.Description,
+            request.SourceDocumentName,
             request.IsPublic,
             request.MaxQuestions,
             request.ReplaceDeckId);
@@ -79,6 +80,7 @@ public class AiQuizController : ControllerBase
             fileData,
             request.Title,
             request.Description,
+            request.SourceDocumentName,
             request.IsPublic,
             request.StartPage,
             request.EndPage,
@@ -114,6 +116,7 @@ public class AiQuizController : ControllerBase
             images,
             request.Title,
             request.Description,
+            request.SourceDocumentName,
             request.IsPublic,
             request.QuestionCount,
             request.Difficulty,

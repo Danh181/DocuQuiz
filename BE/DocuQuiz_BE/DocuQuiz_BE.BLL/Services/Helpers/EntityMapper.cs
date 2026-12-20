@@ -32,7 +32,7 @@ public static class EntityMapper
             ToQuotaResponse(user),
             user.CreatedAt);
 
-    public static QuestionResponse ToQuestionResponse(Question question)
+    public static QuestionResponse ToQuestionResponse(Question question, string? sourceDocumentName = null)
     {
         var options = DeserializeOptions(question.OptionsJson);
         return new QuestionResponse(
@@ -42,7 +42,24 @@ public static class EntityMapper
             options,
             question.CorrectOptionIndex,
             question.Explanation,
+            question.SourceReference,
+            BuildFullSourceCitation(sourceDocumentName, question.SourceReference),
             question.OrderIndex);
+    }
+
+    public static string? BuildFullSourceCitation(string? sourceDocumentName, string? sourceReference)
+    {
+        var doc = string.IsNullOrWhiteSpace(sourceDocumentName) ? null : sourceDocumentName.Trim();
+        var reference = string.IsNullOrWhiteSpace(sourceReference) ? null : sourceReference.Trim();
+
+        if (doc is not null && reference is not null)
+        {
+            return reference.Contains(doc, StringComparison.OrdinalIgnoreCase)
+                ? reference
+                : $"{doc} — {reference}";
+        }
+
+        return reference ?? doc;
     }
 
     public static DeckSummaryResponse ToDeckSummary(DeckSummaryProjection projection)
@@ -52,6 +69,7 @@ public static class EntityMapper
             projection.OwnerDisplayName,
             projection.Deck.Title,
             projection.Deck.Description,
+            projection.Deck.SourceDocumentName,
             projection.Deck.SourceType,
             projection.Deck.IsPublic,
             projection.Deck.ShareSlug,
@@ -64,7 +82,7 @@ public static class EntityMapper
     {
         var questions = deck.Questions
             .OrderBy(q => q.OrderIndex)
-            .Select(ToQuestionResponse)
+            .Select(q => ToQuestionResponse(q, deck.SourceDocumentName))
             .ToList();
 
         var ratingCount = deck.Ratings?.Count ?? 0;
@@ -78,6 +96,7 @@ public static class EntityMapper
             ownerDisplayNameOverride ?? deck.Owner?.DisplayName ?? string.Empty,
             deck.Title,
             deck.Description,
+            deck.SourceDocumentName,
             deck.SourceType,
             deck.IsPublic,
             deck.ShareSlug,

@@ -13,6 +13,9 @@ public sealed class CreateDeckRequest : IValidatableObject
     [MaxLength(2000, ErrorMessage = "Mô tả tối đa 2000 ký tự.")]
     public string? Description { get; set; }
 
+    [MaxLength(255, ErrorMessage = "Tên tài liệu gốc tối đa 255 ký tự.")]
+    public string? SourceDocumentName { get; set; }
+
     public bool IsPublic { get; set; }
 
     [MaxLength(100, ErrorMessage = "Chỉ được tạo tối đa 100 câu hỏi ban đầu trong một lần.")]
@@ -55,6 +58,9 @@ public sealed class UpdateDeckRequest : IValidatableObject
 
     [MaxLength(2000, ErrorMessage = "Mô tả tối đa 2000 ký tự.")]
     public string? Description { get; set; }
+
+    [MaxLength(255, ErrorMessage = "Tên tài liệu gốc tối đa 255 ký tự.")]
+    public string? SourceDocumentName { get; set; }
 
     public bool IsPublic { get; set; }
 
@@ -111,6 +117,7 @@ public sealed record DeckSummaryResponse(
     string OwnerDisplayName,
     string Title,
     string? Description,
+    string? SourceDocumentName,
     DeckSourceType SourceType,
     bool IsPublic,
     string ShareSlug,
@@ -125,6 +132,7 @@ public sealed record DeckDetailResponse(
     string OwnerDisplayName,
     string Title,
     string? Description,
+    string? SourceDocumentName,
     DeckSourceType SourceType,
     bool IsPublic,
     string ShareSlug,

@@ -101,6 +101,7 @@ public class DeckService : IDeckService
 
         var title = request.Title.Trim();
         var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        var sourceDocumentName = string.IsNullOrWhiteSpace(request.SourceDocumentName) ? null : request.SourceDocumentName.Trim();
         if (request.IsPublic)
         {
             ContentModerationHelper.ValidatePublicContent(title, description);
@@ -114,6 +115,7 @@ public class DeckService : IDeckService
             OwnerId = ownerId,
             Title = title,
             Description = description,
+            SourceDocumentName = sourceDocumentName,
             SourceType = DeckSourceType.Manual,
             IsPublic = request.IsPublic,
             ShareSlug = shareSlug,
@@ -134,6 +136,7 @@ public class DeckService : IDeckService
                     OptionsJson = EntityMapper.SerializeOptions(q.Options),
                     CorrectOptionIndex = q.CorrectOptionIndex,
                     Explanation = string.IsNullOrWhiteSpace(q.Explanation) ? null : q.Explanation.Trim(),
+                    SourceReference = string.IsNullOrWhiteSpace(q.SourceReference) ? null : q.SourceReference.Trim(),
                     OrderIndex = q.OrderIndex ?? i
                 });
             }
@@ -169,6 +172,7 @@ public class DeckService : IDeckService
 
         var title = request.Title.Trim();
         var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        var sourceDocumentName = string.IsNullOrWhiteSpace(request.SourceDocumentName) ? null : request.SourceDocumentName.Trim();
         if (request.IsPublic)
         {
             ContentModerationHelper.ValidatePublicContent(title, description);
@@ -176,6 +180,7 @@ public class DeckService : IDeckService
 
         deck.Title = title;
         deck.Description = description;
+        deck.SourceDocumentName = sourceDocumentName;
         deck.IsPublic = request.IsPublic;
 
         _deckRepository.Update(deck);
@@ -222,6 +227,7 @@ public class DeckService : IDeckService
             updated.Owner.DisplayName,
             updated.Title,
             updated.Description,
+            updated.SourceDocumentName,
             updated.SourceType,
             updated.IsPublic,
             updated.ShareSlug,

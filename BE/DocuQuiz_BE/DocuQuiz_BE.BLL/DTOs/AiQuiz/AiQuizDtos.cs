@@ -8,12 +8,14 @@ public sealed record TocScanResponse(
     string FileHashSha256,
     bool FromCache,
     int PageCount,
+    string DocumentKind,
     IReadOnlyList<TocChapterItem> Chapters);
 
 public sealed record ParseDocWithKeyCommand(
     UploadedFileData File,
     string Title,
     string? Description,
+    string? SourceDocumentName,
     bool IsPublic,
     int MaxQuestions,
     Guid? ReplaceDeckId);
@@ -22,6 +24,7 @@ public sealed record GenerateFromRawDocCommand(
     UploadedFileData File,
     string Title,
     string? Description,
+    string? SourceDocumentName,
     bool IsPublic,
     int StartPage,
     int EndPage,
@@ -34,6 +37,7 @@ public sealed record GenerateFromImagesCommand(
     IReadOnlyList<UploadedFileData> Images,
     string Title,
     string? Description,
+    string? SourceDocumentName,
     bool IsPublic,
     int QuestionCount,
     string Difficulty,

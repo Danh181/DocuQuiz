@@ -13,4 +13,7 @@ public class DocumentCacheRepository : GenericRepository<DocumentCache>, IDocume
 
     public Task<DocumentCache?> GetByHashAsync(string fileHashSha256, CancellationToken cancellationToken = default)
         => DbSet.AsNoTracking().FirstOrDefaultAsync(c => c.FileHashSha256 == fileHashSha256, cancellationToken);
+
+    public Task<DocumentCache?> GetByHashTrackedAsync(string fileHashSha256, CancellationToken cancellationToken = default)
+        => DbSet.FirstOrDefaultAsync(c => c.FileHashSha256 == fileHashSha256, cancellationToken);
 }

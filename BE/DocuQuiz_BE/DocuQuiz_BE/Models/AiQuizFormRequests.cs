@@ -21,6 +21,9 @@ public sealed class ParseDocWithKeyFormRequest : IValidatableObject
     [MaxLength(2000, ErrorMessage = "Mô tả tối đa 2000 ký tự.")]
     public string? Description { get; set; }
 
+    [MaxLength(255, ErrorMessage = "Tên tài liệu gốc tối đa 255 ký tự.")]
+    public string? SourceDocumentName { get; set; }
+
     public bool IsPublic { get; set; }
 
     [Range(5, 50, ErrorMessage = "MaxQuestions phải từ 5 đến 50.")]
@@ -54,6 +57,9 @@ public sealed class GenerateFromRawDocFormRequest : IValidatableObject
     [MaxLength(2000, ErrorMessage = "Mô tả tối đa 2000 ký tự.")]
     public string? Description { get; set; }
 
+    [MaxLength(255, ErrorMessage = "Tên tài liệu gốc tối đa 255 ký tự.")]
+    public string? SourceDocumentName { get; set; }
+
     public bool IsPublic { get; set; }
 
     [Range(1, 10000, ErrorMessage = "StartPage phải từ 1 trở lên.")]
@@ -68,7 +74,9 @@ public sealed class GenerateFromRawDocFormRequest : IValidatableObject
     [RegularExpression("^(Easy|Medium|Hard)$", ErrorMessage = "Difficulty chỉ chấp nhận: Easy, Medium, Hard.")]
     public string Difficulty { get; set; } = "Medium";
 
-    [RegularExpression("^(vi|en)$", ErrorMessage = "Language chỉ chấp nhận: vi, en.")]
+    [Required(ErrorMessage = "Ngôn ngữ là bắt buộc.")]
+    [StringLength(50, MinimumLength = 2, ErrorMessage = "Ngôn ngữ phải từ 2 đến 50 ký tự.")]
+    [RegularExpression(@"^[\p{L}\p{N}\s\-_()]+$", ErrorMessage = "Tên hoặc mã ngôn ngữ không hợp lệ.")]
     public string Language { get; set; } = "vi";
 
     public Guid? ReplaceDeckId { get; set; }
@@ -110,6 +118,9 @@ public sealed class GenerateFromImagesFormRequest : IValidatableObject
     [MaxLength(2000, ErrorMessage = "Mô tả tối đa 2000 ký tự.")]
     public string? Description { get; set; }
 
+    [MaxLength(255, ErrorMessage = "Tên tài liệu gốc tối đa 255 ký tự.")]
+    public string? SourceDocumentName { get; set; }
+
     public bool IsPublic { get; set; }
 
     [Range(5, 30, ErrorMessage = "QuestionCount phải từ 5 đến 30.")]
@@ -118,7 +129,9 @@ public sealed class GenerateFromImagesFormRequest : IValidatableObject
     [RegularExpression("^(Easy|Medium|Hard)$", ErrorMessage = "Difficulty chỉ chấp nhận: Easy, Medium, Hard.")]
     public string Difficulty { get; set; } = "Medium";
 
-    [RegularExpression("^(vi|en)$", ErrorMessage = "Language chỉ chấp nhận: vi, en.")]
+    [Required(ErrorMessage = "Ngôn ngữ là bắt buộc.")]
+    [StringLength(50, MinimumLength = 2, ErrorMessage = "Ngôn ngữ phải từ 2 đến 50 ký tự.")]
+    [RegularExpression(@"^[\p{L}\p{N}\s\-_()]+$", ErrorMessage = "Tên hoặc mã ngôn ngữ không hợp lệ.")]
     public string Language { get; set; } = "vi";
 
     public Guid? ReplaceDeckId { get; set; }

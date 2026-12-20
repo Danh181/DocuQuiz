@@ -42,7 +42,7 @@ public class QuestionService : IQuestionService
         }
 
         var questions = await _questionRepository.GetByDeckIdOrderedAsync(deckId, cancellationToken);
-        return questions.Select(EntityMapper.ToQuestionResponse).ToList();
+        return questions.Select(q => EntityMapper.ToQuestionResponse(q, deck.SourceDocumentName)).ToList();
     }
 
     public async Task<QuestionResponse> AddQuestionAsync(
@@ -51,7 +51,7 @@ public class QuestionService : IQuestionService
         QuestionUpsertRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+        var deck = await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
 
         var orderIndex = request.OrderIndex ?? (await _questionRepository.GetMaxOrderIndexAsync(deckId, cancellationToken) + 1);
         var question = new Question
@@ -62,13 +62,14 @@ public class QuestionService : IQuestionService
             OptionsJson = EntityMapper.SerializeOptions(request.Options),
             CorrectOptionIndex = request.CorrectOptionIndex,
             Explanation = string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim(),
+            SourceReference = string.IsNullOrWhiteSpace(request.SourceReference) ? null : request.SourceReference.Trim(),
             OrderIndex = orderIndex
         };
 
         await _questionRepository.AddAsync(question, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return EntityMapper.ToQuestionResponse(question);
+        return EntityMapper.ToQuestionResponse(question, deck.SourceDocumentName);
     }
 
     public async Task<IReadOnlyList<QuestionResponse>> AddBulkQuestionsAsync(
@@ -77,7 +78,7 @@ public class QuestionService : IQuestionService
         BulkCreateQuestionsRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+        var deck = await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
 
         var nextOrder = await _questionRepository.GetMaxOrderIndexAsync(deckId, cancellationToken) + 1;
         var entities = new List<Question>(request.Questions.Count);
@@ -92,6 +93,7 @@ public class QuestionService : IQuestionService
                 OptionsJson = EntityMapper.SerializeOptions(item.Options),
                 CorrectOptionIndex = item.CorrectOptionIndex,
                 Explanation = string.IsNullOrWhiteSpace(item.Explanation) ? null : item.Explanation.Trim(),
+                SourceReference = string.IsNullOrWhiteSpace(item.SourceReference) ? null : item.SourceReference.Trim(),
                 OrderIndex = item.OrderIndex ?? nextOrder++
             });
         }
@@ -99,7 +101,7 @@ public class QuestionService : IQuestionService
         await _questionRepository.AddRangeAsync(entities, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return entities.OrderBy(q => q.OrderIndex).Select(EntityMapper.ToQuestionResponse).ToList();
+        return entities.OrderBy(q => q.OrderIndex).Select(q => EntityMapper.ToQuestionResponse(q, deck.SourceDocumentName)).ToList();
     }
 
     public async Task<QuestionResponse> UpdateQuestionAsync(
@@ -109,7 +111,7 @@ public class QuestionService : IQuestionService
         QuestionUpsertRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+        var deck = await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
 
         var question = await _questionRepository.GetByIdAndDeckIdAsync(questionId, deckId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy câu hỏi trong bộ đề này.");
@@ -118,6 +120,7 @@ public class QuestionService : IQuestionService
         question.OptionsJson = EntityMapper.SerializeOptions(request.Options);
         question.CorrectOptionIndex = request.CorrectOptionIndex;
         question.Explanation = string.IsNullOrWhiteSpace(request.Explanation) ? null : request.Explanation.Trim();
+        question.SourceReference = string.IsNullOrWhiteSpace(request.SourceReference) ? null : request.SourceReference.Trim();
         if (request.OrderIndex.HasValue)
         {
             question.OrderIndex = request.OrderIndex.Value;
@@ -126,7 +129,7 @@ public class QuestionService : IQuestionService
         _questionRepository.Update(question);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return EntityMapper.ToQuestionResponse(question);
+        return EntityMapper.ToQuestionResponse(question, deck.SourceDocumentName);
     }
 
     public async Task<IReadOnlyList<QuestionResponse>> ReorderQuestionsAsync(
@@ -135,7 +138,7 @@ public class QuestionService : IQuestionService
         ReorderQuestionsRequest request,
         CancellationToken cancellationToken = default)
     {
-        await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
+        var deck = await EnsureDeckOwnedByAsync(deckId, ownerId, cancellationToken);
 
         var questions = await _questionRepository.GetByDeckIdTrackedAsync(deckId, cancellationToken);
         if (questions.Count != request.QuestionIds.Count)
@@ -156,7 +159,7 @@ public class QuestionService : IQuestionService
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return questions.OrderBy(q => q.OrderIndex).Select(EntityMapper.ToQuestionResponse).ToList();
+        return questions.OrderBy(q => q.OrderIndex).Select(q => EntityMapper.ToQuestionResponse(q, deck.SourceDocumentName)).ToList();
     }
 
     public async Task DeleteQuestionAsync(
@@ -174,7 +177,7 @@ public class QuestionService : IQuestionService
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task EnsureDeckOwnedByAsync(Guid deckId, Guid ownerId, CancellationToken cancellationToken)
+    private async Task<Deck> EnsureDeckOwnedByAsync(Guid deckId, Guid ownerId, CancellationToken cancellationToken)
     {
         var deck = await _deckRepository.GetByIdAsync(deckId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy bộ đề.");
@@ -183,5 +186,7 @@ public class QuestionService : IQuestionService
         {
             throw new ForbiddenException("Bạn không có quyền thao tác trên câu hỏi của bộ đề này.");
         }
+
+        return deck;
     }
 }

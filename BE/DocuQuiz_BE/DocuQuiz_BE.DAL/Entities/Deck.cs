@@ -6,6 +6,7 @@ public class Deck
     public Guid OwnerId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public string? SourceDocumentName { get; set; }
     public DeckSourceType SourceType { get; set; } = DeckSourceType.Manual;
     public bool IsPublic { get; set; }
     public string ShareSlug { get; set; } = string.Empty;

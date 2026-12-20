@@ -8,6 +8,7 @@ public class Question
     public string OptionsJson { get; set; } = "[]";
     public int CorrectOptionIndex { get; set; }
     public string? Explanation { get; set; }
+    public string? SourceReference { get; set; }
     public int OrderIndex { get; set; }
 
     public Deck Deck { get; set; } = null!;

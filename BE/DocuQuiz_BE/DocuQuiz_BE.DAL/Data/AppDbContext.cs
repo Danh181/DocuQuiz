@@ -75,6 +75,9 @@ public class AppDbContext : DbContext
             entity.Property(d => d.Description)
                 .HasMaxLength(2000);
 
+            entity.Property(d => d.SourceDocumentName)
+                .HasMaxLength(255);
+
             entity.Property(d => d.SourceType)
                 .HasConversion<string>()
                 .HasMaxLength(32)
@@ -106,6 +109,9 @@ public class AppDbContext : DbContext
             entity.Property(q => q.OptionsJson)
                 .IsRequired()
                 .HasColumnType("jsonb");
+
+            entity.Property(q => q.SourceReference)
+                .HasMaxLength(300);
 
             entity.HasIndex(q => new { q.DeckId, q.OrderIndex });
 

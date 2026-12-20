@@ -17,6 +17,9 @@ public sealed class QuestionUpsertRequest : IValidatableObject
     [MaxLength(2000, ErrorMessage = "Giải thích tối đa 2000 ký tự.")]
     public string? Explanation { get; set; }
 
+    [MaxLength(300, ErrorMessage = "Vị trí nguồn tham khảo tối đa 300 ký tự.")]
+    public string? SourceReference { get; set; }
+
     [Range(0, int.MaxValue, ErrorMessage = "Thứ tự câu hỏi phải lớn hơn hoặc bằng 0.")]
     public int? OrderIndex { get; set; }
 
@@ -127,4 +130,6 @@ public sealed record QuestionResponse(
     IReadOnlyList<string> Options,
     int CorrectOptionIndex,
     string? Explanation,
+    string? SourceReference,
+    string? FullSourceCitation,
     int OrderIndex);
