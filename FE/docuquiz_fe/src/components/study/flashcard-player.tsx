@@ -151,28 +151,41 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
 
       <Progress value={Math.round(((index + 1) / total) * 100)} />
 
-      {/* Flashcard Surface */}
-      <div className="flashcard-perspective">
-        <button
-          type="button"
-          onClick={() => setFlipped((v) => !v)}
-          aria-pressed={flipped}
-          aria-label={flipped ? "Lật lại mặt câu hỏi" : "Lật xem đáp án"}
-          className="block w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-2xl"
-        >
-          <div
-            className={cn(
-              "flashcard-inner min-h-[340px] sm:min-h-[380px] w-full",
-              flipped && "is-flipped"
-            )}
+      {/* Flashcard Surface with layered tactile stack */}
+      <div className="relative pt-1 pb-3">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-6 bottom-0 h-8 rounded-2xl border border-border/60 bg-card/60"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-3 bottom-1.5 h-8 rounded-2xl border border-border/80 bg-card/85 shadow-xs"
+        />
+        <div className="flashcard-perspective relative z-10">
+          <button
+            type="button"
+            onClick={() => setFlipped((v) => !v)}
+            aria-pressed={flipped}
+            aria-label={flipped ? "Lật lại mặt câu hỏi" : "Lật xem đáp án"}
+            className="block w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-2xl"
           >
-            {/* Front Face */}
             <div
               className={cn(
-                "flashcard-face absolute inset-0 flex flex-col justify-between rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xs",
-                flipped && "pointer-events-none opacity-0 sm:opacity-100"
+                "flashcard-inner min-h-[340px] sm:min-h-[380px] w-full",
+                flipped && "is-flipped"
               )}
             >
+              {/* Front Face */}
+              <div
+                className={cn(
+                  "flashcard-face absolute inset-0 flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-md",
+                  flipped && "pointer-events-none opacity-0 sm:opacity-100"
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-ai to-info"
+                />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Badge variant="default">Câu hỏi</Badge>
@@ -267,6 +280,7 @@ export function FlashcardPlayer({ questions }: FlashcardPlayerProps) {
             </div>
           </div>
         </button>
+        </div>
       </div>
 
       {/* Controls */}

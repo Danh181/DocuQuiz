@@ -37,7 +37,7 @@ export default function RegisterPage() {
 
   React.useEffect(() => {
     if (isAuthenticated) {
-      router.replace("/dashboard");
+      router.replace("/your-quiz");
     }
   }, [isAuthenticated, router]);
 
@@ -70,7 +70,7 @@ export default function RegisterPage() {
       });
       await login({ email: email.trim(), password });
       toast.success("Đăng ký thành công! Bạn có 5 lượt tạo Quiz AI miễn phí hôm nay.");
-      router.push("/dashboard");
+      router.push("/your-quiz");
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err.message);

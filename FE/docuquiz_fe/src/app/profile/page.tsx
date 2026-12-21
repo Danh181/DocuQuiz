@@ -4,11 +4,15 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
+  CalendarDays,
   Coins,
   KeyRound,
   Loader2,
+  Mail,
   Save,
   Shield,
+  ShieldCheck,
   User,
   Zap,
 } from "lucide-react";
@@ -26,6 +30,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, getFieldError } from "@/lib/utils";
@@ -33,7 +38,7 @@ import { authService } from "@/services";
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { user, isAuthenticated, isLoading, refreshUser } = useAuth();
+  const { user, isAuthenticated, isAdmin, isLoading, refreshUser } = useAuth();
 
   const [draftDisplayName, setDraftDisplayName] = React.useState<string | null>(
     null
@@ -117,100 +122,181 @@ export default function ProfilePage() {
   if (isLoading || !isAuthenticated || !user) {
     return (
       <PageShell variant="workspace">
-        <div className="space-y-5">
-          <Skeleton className="h-10 w-56" />
-          <Skeleton className="h-48 w-full rounded-2xl" />
+        <div className="space-y-6">
+          <Skeleton className="h-32 w-full rounded-3xl" />
+          <div className="grid gap-5 md:grid-cols-3">
+            <Skeleton className="h-32 rounded-2xl" />
+            <Skeleton className="h-32 rounded-2xl" />
+            <Skeleton className="h-32 rounded-2xl" />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Skeleton className="h-80 rounded-2xl" />
+            <Skeleton className="h-80 rounded-2xl" />
+          </div>
         </div>
       </PageShell>
     );
   }
 
+  const userInitial = user.displayName?.trim()?.charAt(0)?.toUpperCase() || "U";
+  const freePercent = Math.round(
+    (user.quota.dailyFreeRemaining / Math.max(user.quota.dailyFreeLimit, 1)) *
+      100
+  );
+
   return (
     <PageShell variant="workspace">
-      <div className="max-w-4xl space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              Tài khoản cá nhân
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Quản lý hồ sơ, hạn mức tạo Quiz AI và bảo mật tài khoản.
-            </p>
+      <div className="space-y-7">
+        {/* Profile Hero Banner */}
+        <section className="relative overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-ai-surface/70 p-6 sm:p-8 shadow-sm">
+          <div
+            aria-hidden="true"
+            className="studio-dot-grid pointer-events-none absolute inset-0 opacity-50"
+          />
+          <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-center">
+            <div className="flex items-center gap-4 min-w-0">
+              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-ai text-2xl font-bold text-primary-foreground shadow-md">
+                {userInitial}
+              </span>
+              <div className="min-w-0 space-y-1">
+                <h1 className="truncate text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                  {user.displayName}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{user.email}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Tham gia {formatDate(user.createdAt)}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Role Badge + Admin Console CTA right beside Role */}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Badge
+                variant={isAdmin ? "ai" : "secondary"}
+                className="px-3.5 py-1.5 text-sm"
+              >
+                <Shield className="h-4 w-4" aria-hidden="true" />
+                <span>Vai trò: {user.role}</span>
+              </Badge>
+
+              {isAdmin && (
+                <Button variant="ai" size="sm" asChild>
+                  <Link href="/dashboard">
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                    <span>Vào Quản trị</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </Button>
+              )}
+            </div>
           </div>
-          <Badge variant={user.role === "Admin" ? "ai" : "secondary"}>
-            <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Vai trò: {user.role}</span>
-          </Badge>
-        </div>
+        </section>
 
-        {/* Quota Overview */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Hạn mức AI hiện tại</CardTitle>
-            <CardDescription>
-              Tham gia từ ngày {formatDate(user.createdAt)} · Lượt miễn phí đặt
-              lại vào {formatDateTime(user.quota.nextFreeResetUtc)}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-border bg-secondary/45 p-5">
-              <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
-                <span>Miễn phí hôm nay</span>
+        {/* Balanced 3-Column Quota Bento */}
+        <section className="grid gap-5 md:grid-cols-3">
+          <Card>
+            <CardContent className="p-6 space-y-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Miễn phí hôm nay
+                  </p>
+                  <p className="text-3xl font-bold font-mono tabular-nums text-foreground">
+                    {user.quota.dailyFreeRemaining}
+                    <span className="text-xl font-medium text-muted-foreground">
+                      {" "}
+                      / {user.quota.dailyFreeLimit}
+                    </span>
+                  </p>
+                </div>
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                  <Zap className="h-5 w-5" aria-hidden="true" />
+                </span>
               </div>
-              <p className="mt-2 text-3xl font-bold font-mono tabular-nums">
-                {user.quota.dailyFreeRemaining} / {user.quota.dailyFreeLimit}
+              <Progress value={freePercent} className="h-2" />
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                Đặt lại vào {formatDateTime(user.quota.nextFreeResetUtc)}
               </p>
-            </div>
+            </CardContent>
+          </Card>
 
-            <div className="rounded-xl border border-border bg-secondary/45 p-5">
-              <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                <Coins
-                  className="h-4 w-4 text-warning-surface-foreground"
-                  aria-hidden="true"
-                />
-                <span>Credit vĩnh viễn</span>
+          <Card>
+            <CardContent className="flex h-full flex-col justify-between p-6 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Credit vĩnh viễn
+                  </p>
+                  <p className="text-3xl font-bold font-mono tabular-nums text-foreground">
+                    {user.quota.paidCredits}
+                    <span className="ml-1.5 text-base font-medium font-sans text-muted-foreground">
+                      lượt
+                    </span>
+                  </p>
+                </div>
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-warning-surface text-warning-surface-foreground">
+                  <Coins className="h-5 w-5" aria-hidden="true" />
+                </span>
               </div>
-              <p className="mt-2 text-3xl font-bold font-mono tabular-nums">
-                {user.quota.paidCredits}
+              <p className="text-sm text-muted-foreground">
+                Không hết hạn, tự động dùng sau khi hết lượt miễn phí.
               </p>
-            </div>
+            </CardContent>
+          </Card>
 
-            <div className="flex flex-col justify-between rounded-xl border border-primary/25 bg-accent/55 p-5">
-              <div>
+          <Card className="border-primary/25 bg-gradient-to-br from-primary/6 via-card to-card">
+            <CardContent className="flex h-full flex-col justify-between p-6 space-y-3">
+              <div className="space-y-1">
                 <p className="text-sm font-medium text-muted-foreground">
-                  Tổng lượt khả dụng
+                  Tổng lượt AI khả dụng
                 </p>
-                <p className="mt-1.5 text-3xl font-bold font-mono tabular-nums text-primary">
+                <p className="text-3xl font-bold font-mono tabular-nums text-primary">
                   {user.quota.totalAvailable}
+                  <span className="ml-1.5 text-base font-medium font-sans text-muted-foreground">
+                    lượt
+                  </span>
                 </p>
               </div>
               <Link
                 href="/credits"
-                className="mt-2 text-sm font-semibold text-primary hover:underline"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
               >
-                Mua thêm Credit →
+                <span>Mua thêm gói Credit</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </section>
 
-        <div className="grid gap-6 md:grid-cols-2">
+        {/* Equal-Height 2-Column Account Settings */}
+        <section className="grid items-stretch gap-6 lg:grid-cols-2">
           {/* Update Profile */}
-          <Card>
+          <Card className="flex flex-col">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <User className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                  <User className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <span>Thông tin hiển thị</span>
               </CardTitle>
               <CardDescription>
-                Tên hiển thị sẽ xuất hiện trên các bộ đề bạn chia sẻ.
+                Tên hiển thị sẽ xuất hiện trên các bộ đề bạn tạo và chia sẻ cho
+                cộng đồng.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSaveProfile} className="space-y-4">
+            <CardContent className="flex flex-1 flex-col">
+              <form
+                onSubmit={handleSaveProfile}
+                className="flex flex-1 flex-col gap-4"
+              >
                 <div className="space-y-2">
-                  <Label htmlFor="profile-email">Email</Label>
+                  <Label htmlFor="profile-email">Email đăng nhập</Label>
                   <Input id="profile-email" value={user.email} disabled />
                 </div>
 
@@ -224,31 +310,49 @@ export default function ProfilePage() {
                   />
                 </div>
 
-                <Button type="submit" disabled={savingProfile}>
-                  {savingProfile ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Save className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span>Lưu thay đổi</span>
-                </Button>
+                <div className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground flex items-center justify-between gap-2">
+                  <span>Loại tài khoản</span>
+                  <span className="font-semibold text-foreground">
+                    {isAdmin ? "Quản trị viên (Admin)" : "Thành viên (User)"}
+                  </span>
+                </div>
+
+                <div className="mt-auto pt-2">
+                  <Button type="submit" disabled={savingProfile}>
+                    {savingProfile ? (
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>Lưu thay đổi</span>
+                  </Button>
+                </div>
               </form>
             </CardContent>
           </Card>
 
           {/* Change Password */}
-          <Card>
+          <Card className="flex flex-col">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
+              <CardTitle className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <span>Đổi mật khẩu</span>
               </CardTitle>
               <CardDescription>
-                Sử dụng mật khẩu tối thiểu 6 ký tự và không trùng mật khẩu cũ.
+                Sử dụng mật khẩu tối thiểu 6 ký tự và không trùng mật khẩu hiện
+                tại.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <form onSubmit={handleChangePassword} className="space-y-4">
+            <CardContent className="flex flex-1 flex-col">
+              <form
+                onSubmit={handleChangePassword}
+                className="flex flex-1 flex-col gap-4"
+              >
                 <div className="space-y-2">
                   <Label htmlFor="cur-pwd">Mật khẩu hiện tại</Label>
                   <Input
@@ -297,18 +401,23 @@ export default function ProfilePage() {
                   )}
                 </div>
 
-                <Button type="submit" disabled={savingPassword}>
-                  {savingPassword ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span>Cập nhật mật khẩu</span>
-                </Button>
+                <div className="mt-auto pt-2">
+                  <Button type="submit" disabled={savingPassword}>
+                    {savingPassword ? (
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>Cập nhật mật khẩu</span>
+                  </Button>
+                </div>
               </form>
             </CardContent>
           </Card>
-        </div>
+        </section>
       </div>
     </PageShell>
   );

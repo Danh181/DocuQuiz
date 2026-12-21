@@ -22,7 +22,7 @@ export function PageShell({
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="studio-mesh-bg flex min-h-screen flex-col bg-background text-foreground">
       <Navbar />
       <main id="main-content" className={cn("flex-1", className)}>
         {children}

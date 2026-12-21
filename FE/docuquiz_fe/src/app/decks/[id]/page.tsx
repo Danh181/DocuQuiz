@@ -89,7 +89,7 @@ export default function DeckDetailPage() {
                   <span>Thử lại</span>
                 </Button>
                 <Button asChild>
-                  <Link href="/dashboard">Về Bộ đề của tôi</Link>
+                  <Link href="/your-quiz">Về Bộ đề của tôi</Link>
                 </Button>
               </div>
             </CardContent>

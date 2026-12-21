@@ -265,7 +265,7 @@ export function DeckWorkspace({
     try {
       const res = await deckService.deleteDeck(deck.id);
       toast.success(res.message);
-      router.push("/dashboard");
+      router.push("/your-quiz");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Không thể xóa bộ đề.");
     } finally {
@@ -763,7 +763,7 @@ export function DeckWorkspace({
       {/* Back navigation helper */}
       <div className="pt-2 text-center">
         <Button variant="ghost" size="sm" asChild>
-          <Link href={isOwner ? "/dashboard" : "/explore"}>
+          <Link href={isOwner ? "/your-quiz" : "/explore"}>
             {isOwner ? "Quay về Bộ đề của tôi" : "Khám phá thêm bộ đề khác"}
           </Link>
         </Button>

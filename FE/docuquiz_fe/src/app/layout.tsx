@@ -55,7 +55,9 @@ export default function RootLayout({
           <AuthProvider>
             {children}
             <Toaster
-              position="top-right"
+              position="bottom-right"
+              duration={2500}
+              visibleToasts={3}
               richColors
               closeButton
               toastOptions={{

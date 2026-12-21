@@ -314,21 +314,71 @@ export function QuizPlayer({ questions }: QuizPlayerProps) {
 
       {isCompleted ? (
         <div className="space-y-6">
-          <Card className="overflow-hidden">
-            <CardContent className="p-6 sm:p-8 text-center space-y-5">
-              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/12 text-primary">
-                <Trophy className="h-7 w-7" aria-hidden="true" />
-              </span>
-              <div className="space-y-1">
-                <h2 className="text-2xl font-bold tracking-tight">
-                  Hoàn thành bài {mode === "exam" ? "thi thử" : "luyện tập"}
+          <Card className="overflow-hidden border-primary/25">
+            <span
+              aria-hidden="true"
+              className="block h-1.5 w-full bg-gradient-to-r from-primary via-ai to-success"
+            />
+            <CardContent className="p-6 sm:p-10 text-center space-y-6">
+              {/* Crisp SVG Radial Score Ring */}
+              <div className="relative mx-auto flex h-36 w-36 items-center justify-center">
+                <svg
+                  viewBox="0 0 120 120"
+                  className="h-full w-full -rotate-90"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="50"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="10"
+                    className="text-secondary"
+                  />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="50"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 50}
+                    strokeDashoffset={
+                      2 * Math.PI * 50 * (1 - scorePercent / 100)
+                    }
+                    className={cn(
+                      "transition-all duration-700 ease-out",
+                      scorePercent >= 80
+                        ? "text-success"
+                        : scorePercent >= 50
+                          ? "text-primary"
+                          : "text-warning"
+                    )}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-3xl font-bold font-mono tabular-nums text-foreground">
+                    {scorePercent}%
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground font-mono">
+                    {correctCount}/{totalCount} câu
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                  {scorePercent >= 80
+                    ? "Xuất sắc! Bạn nắm rất chắc bài"
+                    : scorePercent >= 50
+                      ? "Khá tốt! Ôn lại vài câu sai là vững ngay"
+                      : "Hoàn thành bài luyện — cùng xem lại kiến thức nhé"}
                 </h2>
                 <p className="text-[15px] text-muted-foreground">
-                  Bạn trả lời đúng{" "}
-                  <span className="font-semibold text-foreground font-mono tabular-nums">
-                    {correctCount}/{totalCount}
-                  </span>{" "}
-                  câu hỏi ({scorePercent}%).
+                  Kết quả bài {mode === "exam" ? "thi thử" : "luyện tập"} của bạn
+                  đã được tổng hợp chi tiết bên dưới.
                 </p>
               </div>
 

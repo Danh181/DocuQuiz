@@ -22,7 +22,7 @@ import { getFieldError } from "@/lib/utils";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, isAdmin } = useAuth();
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -35,9 +35,9 @@ export default function LoginPage() {
 
   React.useEffect(() => {
     if (isAuthenticated) {
-      router.replace("/dashboard");
+      router.replace(isAdmin ? "/dashboard" : "/your-quiz");
     }
-  }, [isAuthenticated, router]);
+  }, [isAdmin, isAuthenticated, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,7 +53,7 @@ export default function LoginPage() {
     try {
       const profile = await login({ email: email.trim(), password });
       toast.success(`Chào mừng trở lại, ${profile.displayName}!`);
-      router.push(profile.role === "Admin" ? "/admin" : "/dashboard");
+      router.replace(profile.role === "Admin" ? "/dashboard" : "/your-quiz");
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err.message);
