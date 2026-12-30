@@ -18,10 +18,19 @@ public class AppDbContext : DbContext
     public DbSet<DeckReport> DeckReports => Set<DeckReport>();
     public DbSet<DeckRating> DeckRatings => Set<DeckRating>();
     public DbSet<CreditPackage> CreditPackages => Set<CreditPackage>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<EmailOtp> EmailOtps => Set<EmailOtp>();
+    public DbSet<DeckBookmark> DeckBookmarks => Set<DeckBookmark>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.HasPostgresExtension("unaccent");
+        modelBuilder.HasDbFunction(
+                typeof(PostgresDbFunctions).GetMethod(nameof(PostgresDbFunctions.Unaccent), [typeof(string)])!)
+            .HasName("vn_unaccent")
+            .HasSchema("public");
 
         modelBuilder.Entity<User>(entity =>
         {
@@ -33,8 +42,10 @@ public class AppDbContext : DbContext
                 .HasMaxLength(255);
 
             entity.Property(u => u.PasswordHash)
-                .IsRequired()
                 .HasMaxLength(512);
+
+            entity.Property(u => u.GoogleId)
+                .HasMaxLength(128);
 
             entity.Property(u => u.DisplayName)
                 .IsRequired()
@@ -59,6 +70,10 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(u => u.Email)
                 .IsUnique();
+
+            entity.HasIndex(u => u.GoogleId)
+                .IsUnique()
+                .HasFilter("\"GoogleId\" IS NOT NULL");
 
             entity.HasIndex(u => u.Status);
         });
@@ -322,6 +337,85 @@ public class AppDbContext : DbContext
                     DisplayOrder = 3,
                     CreatedAt = seededAt
                 });
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.ToTable("notifications");
+            entity.HasKey(n => n.Id);
+
+            entity.Property(n => n.Type)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(n => n.Title)
+                .IsRequired()
+                .HasMaxLength(150);
+
+            entity.Property(n => n.Message)
+                .IsRequired()
+                .HasMaxLength(500);
+
+            entity.Property(n => n.LinkUrl)
+                .HasMaxLength(255);
+
+            entity.Property(n => n.IsRead)
+                .HasDefaultValue(false);
+
+            entity.HasIndex(n => new { n.UserId, n.IsRead, n.CreatedAt });
+            entity.HasIndex(n => new { n.UserId, n.CreatedAt });
+
+            entity.HasOne(n => n.User)
+                .WithMany()
+                .HasForeignKey(n => n.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EmailOtp>(entity =>
+        {
+            entity.ToTable("email_otps");
+            entity.HasKey(o => o.Id);
+
+            entity.Property(o => o.Email)
+                .IsRequired()
+                .HasMaxLength(255);
+
+            entity.Property(o => o.Purpose)
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(o => o.CodeHash)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(o => o.FailedAttempts)
+                .HasDefaultValue(0);
+
+            entity.HasIndex(o => new { o.Email, o.Purpose, o.CreatedAt });
+            entity.HasIndex(o => o.ExpiresAtUtc);
+        });
+
+        modelBuilder.Entity<DeckBookmark>(entity =>
+        {
+            entity.ToTable("deck_bookmarks");
+            entity.HasKey(b => b.Id);
+
+            entity.HasIndex(b => new { b.UserId, b.DeckId })
+                .IsUnique();
+
+            entity.HasIndex(b => new { b.UserId, b.CreatedAt });
+
+            entity.HasOne(b => b.User)
+                .WithMany(u => u.Bookmarks)
+                .HasForeignKey(b => b.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(b => b.Deck)
+                .WithMany(d => d.Bookmarks)
+                .HasForeignKey(b => b.DeckId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

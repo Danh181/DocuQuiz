@@ -10,15 +10,21 @@ public class RatingService : IRatingService
 {
     private readonly IDeckRepository _deckRepository;
     private readonly IDeckRatingRepository _deckRatingRepository;
+    private readonly IUserRepository _userRepository;
+    private readonly INotificationRepository _notificationRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public RatingService(
         IDeckRepository deckRepository,
         IDeckRatingRepository deckRatingRepository,
+        IUserRepository userRepository,
+        INotificationRepository notificationRepository,
         IUnitOfWork unitOfWork)
     {
         _deckRepository = deckRepository;
         _deckRatingRepository = deckRatingRepository;
+        _userRepository = userRepository;
+        _notificationRepository = notificationRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -49,6 +55,9 @@ public class RatingService : IRatingService
             throw new ConflictException("Bạn đã đánh giá bộ đề này rồi. Mỗi tài khoản chỉ được đánh giá 1 lần.");
         }
 
+        var rater = await _userRepository.GetByIdAsync(userId, cancellationToken);
+        var raterName = string.IsNullOrWhiteSpace(rater?.DisplayName) ? "Một người dùng" : rater.DisplayName;
+
         var rating = new DeckRating
         {
             Id = Guid.NewGuid(),
@@ -59,6 +68,9 @@ public class RatingService : IRatingService
         };
 
         await _deckRatingRepository.AddAsync(rating, cancellationToken);
+        await _notificationRepository.AddAsync(
+            Helpers.NotificationFactory.DeckRated(deck.OwnerId, raterName, deck.Title, deck.ShareSlug, request.Stars),
+            cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 

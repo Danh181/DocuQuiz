@@ -67,6 +67,14 @@ public sealed class ConflictException : AppException
     }
 }
 
+public sealed class TooManyRequestsException : AppException
+{
+    public TooManyRequestsException(string message)
+        : base(message, 429, "TOO_MANY_REQUESTS")
+    {
+    }
+}
+
 public sealed class ExternalServiceException : AppException
 {
     public ExternalServiceException(string message)

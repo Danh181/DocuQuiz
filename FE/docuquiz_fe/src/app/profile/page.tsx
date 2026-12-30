@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   CalendarDays,
+  CheckCircle2,
   Coins,
   KeyRound,
   Loader2,
@@ -175,8 +176,15 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Role Badge + Admin Console CTA right beside Role */}
+            {/* Role Badge + Google Linked + Admin Console CTA */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {user.isGoogleLinked && (
+                <Badge variant="success" className="px-3 py-1.5 text-sm">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Liên kết Google</span>
+                </Badge>
+              )}
+
               <Badge
                 variant={isAdmin ? "ai" : "secondary"}
                 className="px-3.5 py-1.5 text-sm"
@@ -334,87 +342,126 @@ export default function ProfilePage() {
             </CardContent>
           </Card>
 
-          {/* Change Password */}
+          {/* Change Password / Set Password for Google-only accounts */}
           <Card className="flex flex-col">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/12 text-primary">
                   <KeyRound className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span>Đổi mật khẩu</span>
+                <span>
+                  {user.hasPassword ? "Đổi mật khẩu" : "Thiết lập mật khẩu"}
+                </span>
               </CardTitle>
               <CardDescription>
-                Sử dụng mật khẩu tối thiểu 6 ký tự và không trùng mật khẩu hiện
-                tại.
+                {user.hasPassword
+                  ? "Sử dụng mật khẩu tối thiểu 6 ký tự và không trùng mật khẩu hiện tại."
+                  : "Tài khoản của bạn đăng nhập qua Google và chưa có mật khẩu riêng."}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col">
-              <form
-                onSubmit={handleChangePassword}
-                className="flex flex-1 flex-col gap-4"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="cur-pwd">Mật khẩu hiện tại</Label>
-                  <Input
-                    id="cur-pwd"
-                    type="password"
-                    autoComplete="current-password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                  />
-                  {getFieldError(passwordErrors, "CurrentPassword") && (
-                    <p className="text-xs text-destructive">
-                      {getFieldError(passwordErrors, "CurrentPassword")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="new-pwd">Mật khẩu mới</Label>
-                  <Input
-                    id="new-pwd"
-                    type="password"
-                    autoComplete="new-password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                  />
-                  {getFieldError(passwordErrors, "NewPassword") && (
-                    <p className="text-xs text-destructive">
-                      {getFieldError(passwordErrors, "NewPassword")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="confirm-pwd">Xác nhận mật khẩu mới</Label>
-                  <Input
-                    id="confirm-pwd"
-                    type="password"
-                    autoComplete="new-password"
-                    value={confirmNewPassword}
-                    onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  />
-                  {getFieldError(passwordErrors, "ConfirmNewPassword") && (
-                    <p className="text-xs text-destructive">
-                      {getFieldError(passwordErrors, "ConfirmNewPassword")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-auto pt-2">
-                  <Button type="submit" disabled={savingPassword}>
-                    {savingPassword ? (
-                      <Loader2
-                        className="h-4 w-4 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+              {user.hasPassword ? (
+                <form
+                  onSubmit={handleChangePassword}
+                  className="flex flex-1 flex-col gap-4"
+                >
+                  <div className="space-y-2">
+                    <Label htmlFor="cur-pwd">Mật khẩu hiện tại</Label>
+                    <Input
+                      id="cur-pwd"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                    />
+                    {getFieldError(passwordErrors, "CurrentPassword") && (
+                      <p className="text-xs text-destructive">
+                        {getFieldError(passwordErrors, "CurrentPassword")}
+                      </p>
                     )}
-                    <span>Cập nhật mật khẩu</span>
-                  </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="new-pwd">Mật khẩu mới</Label>
+                    <Input
+                      id="new-pwd"
+                      type="password"
+                      autoComplete="new-password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    {getFieldError(passwordErrors, "NewPassword") && (
+                      <p className="text-xs text-destructive">
+                        {getFieldError(passwordErrors, "NewPassword")}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="confirm-pwd">Xác nhận mật khẩu mới</Label>
+                    <Input
+                      id="confirm-pwd"
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    />
+                    {getFieldError(passwordErrors, "ConfirmNewPassword") && (
+                      <p className="text-xs text-destructive">
+                        {getFieldError(passwordErrors, "ConfirmNewPassword")}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <Button type="submit" disabled={savingPassword}>
+                      {savingPassword ? (
+                        <Loader2
+                          className="h-4 w-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <KeyRound className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>Cập nhật mật khẩu</span>
+                    </Button>
+                    <Link
+                      href={`/forgot-password?email=${encodeURIComponent(
+                        user.email
+                      )}`}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Quên mật khẩu hiện tại?
+                    </Link>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex flex-1 flex-col justify-between gap-5 rounded-2xl border border-border bg-secondary/40 p-5">
+                  <div className="space-y-2 text-sm text-muted-foreground leading-relaxed">
+                    <p className="font-semibold text-foreground">
+                      Đăng nhập linh hoạt bằng cả Google và Email
+                    </p>
+                    <p>
+                      Bạn có thể tạo thêm mật khẩu bất cứ lúc nào bằng cách xác
+                      thực mã OTP gửi tới{" "}
+                      <strong className="text-foreground">{user.email}</strong>.
+                    </p>
+                  </div>
+                  <div>
+                    <Button asChild>
+                      <Link
+                        href={`/forgot-password?email=${encodeURIComponent(
+                          user.email
+                        )}`}
+                      >
+                        <KeyRound className="h-4 w-4" aria-hidden="true" />
+                        <span>Đổi mật khẩu</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
-              </form>
+              )}
             </CardContent>
           </Card>
         </section>

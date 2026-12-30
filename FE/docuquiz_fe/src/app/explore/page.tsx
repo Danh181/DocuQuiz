@@ -2,8 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Compass, RefreshCw, Search, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 import { PageShell } from "@/components/layout/page-shell";
+import { useAuth } from "@/components/providers/auth-provider";
 import { DeckCard } from "@/components/shared/deck-card";
 import { EmptyState, Pagination } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
@@ -12,16 +15,21 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
-import { exploreService } from "@/services";
+import { bookmarkService, exploreService } from "@/services";
 import type {
   DeckSourceType,
   DeckSummaryResponse,
   ExploreSortBy,
 } from "@/types/api";
 
-export default function ExplorePage() {
-  const [searchInput, setSearchInput] = React.useState("");
-  const [searchQuery, setSearchQuery] = React.useState("");
+function ExploreContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get("search")?.trim() ?? "";
+  const { isAuthenticated } = useAuth();
+
+  const [searchInput, setSearchInput] = React.useState(initialSearch);
+  const [searchQuery, setSearchQuery] = React.useState(initialSearch);
   const [sourceType, setSourceType] = React.useState<DeckSourceType | "">("");
   const [sortBy, setSortBy] = React.useState<ExploreSortBy>("newest");
   const [page, setPage] = React.useState(1);
@@ -31,6 +39,9 @@ export default function ExplorePage() {
   const [totalCount, setTotalCount] = React.useState(0);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [bookmarkBusyId, setBookmarkBusyId] = React.useState<string | null>(
+    null
+  );
 
   const loadDecks = React.useCallback(async () => {
     setIsLoading(true);
@@ -95,6 +106,39 @@ export default function ExplorePage() {
     e.preventDefault();
     setPage(1);
     setSearchQuery(searchInput.trim());
+  };
+
+  const handleToggleBookmark = async (deck: DeckSummaryResponse) => {
+    if (!isAuthenticated) {
+      toast.info("Vui lòng đăng nhập để lưu bộ đề yêu thích.");
+      router.push("/login");
+      return;
+    }
+    const next = !deck.isBookmarked;
+    setBookmarkBusyId(deck.id);
+    setDecks((prev) =>
+      prev.map((d) => (d.id === deck.id ? { ...d, isBookmarked: next } : d))
+    );
+    try {
+      if (next) {
+        const res = await bookmarkService.addBookmark(deck.id);
+        toast.success(res.message);
+      } else {
+        const res = await bookmarkService.removeBookmark(deck.id);
+        toast.success(res.message);
+      }
+    } catch (err) {
+      setDecks((prev) =>
+        prev.map((d) => (d.id === deck.id ? { ...d, isBookmarked: !next } : d))
+      );
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : "Không thể cập nhật danh sách đã lưu."
+      );
+    } finally {
+      setBookmarkBusyId(null);
+    }
   };
 
   return (
@@ -229,6 +273,8 @@ export default function ExplorePage() {
                   key={deck.id}
                   deck={deck}
                   href={`/share/${deck.shareSlug}`}
+                  onToggleBookmark={handleToggleBookmark}
+                  bookmarkBusy={bookmarkBusyId === deck.id}
                 />
               ))}
             </div>
@@ -242,5 +288,27 @@ export default function ExplorePage() {
         )}
       </div>
     </PageShell>
+  );
+}
+
+export default function ExplorePage() {
+  return (
+    <React.Suspense
+      fallback={
+        <PageShell variant="workspace">
+          <div className="space-y-6">
+            <Skeleton className="h-16 w-72 rounded-xl" />
+            <Skeleton className="h-20 w-full rounded-2xl" />
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-56 rounded-2xl" />
+              ))}
+            </div>
+          </div>
+        </PageShell>
+      }
+    >
+      <ExploreContent />
+    </React.Suspense>
   );
 }

@@ -43,3 +43,21 @@ public enum DeckReportStatus
     Dismissed,
     Resolved
 }
+
+public enum NotificationType
+{
+    DeckRated,
+    DeckUnpublished,
+    ReportSubmitted,
+    ReportDismissed,
+    ReportResolved,
+    PaymentSucceeded,
+    QuotaDeducted,
+    DailyQuotaReset
+}
+
+public enum EmailOtpPurpose
+{
+    Register,
+    ResetPassword
+}

@@ -27,7 +27,7 @@ public class QuestionsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var requesterId = User.GetOptionalUserId();
-        var questions = await _questionService.GetByDeckIdAsync(deckId, requesterId, cancellationToken);
+        var questions = await _questionService.GetByDeckIdAsync(deckId, requesterId, User.IsAdmin(), cancellationToken);
         return Ok(new ApiResponse<IReadOnlyList<QuestionResponse>>(
             StatusCodes.Status200OK,
             "Lấy danh sách câu hỏi thành công.",

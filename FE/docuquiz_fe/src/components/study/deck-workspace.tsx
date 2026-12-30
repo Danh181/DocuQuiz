@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  Bookmark,
   BookMarked,
   Check,
   CheckCircle2,
@@ -57,7 +58,12 @@ import {
   getSourceTypeLabel,
   isMultiSelectQuestion,
 } from "@/lib/utils";
-import { deckService, exploreService, questionService } from "@/services";
+import {
+  bookmarkService,
+  deckService,
+  exploreService,
+  questionService,
+} from "@/services";
 import type {
   DeckDetailResponse,
   DeckRatingSummaryResponse,
@@ -95,6 +101,15 @@ export function DeckWorkspace({
   );
   const questionsKey = deck.questions.map((q) => q.id).join(",");
   const [copied, setCopied] = React.useState(false);
+  const [bookmarkOverride, setBookmarkOverride] = React.useState<{
+    deckId: string;
+    value: boolean;
+  } | null>(null);
+  const isBookmarked =
+    bookmarkOverride && bookmarkOverride.deckId === initialDeck.id
+      ? bookmarkOverride.value
+      : Boolean(initialDeck.isBookmarked);
+  const [bookmarkBusy, setBookmarkBusy] = React.useState(false);
 
   // Rating state
   const [ratingSummary, setRatingSummary] =
@@ -171,6 +186,35 @@ export function DeckWorkspace({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error("Không thể sao chép liên kết. Hãy copy trực tiếp từ thanh địa chỉ.");
+    }
+  };
+
+  const handleToggleBookmark = async () => {
+    if (!isAuthenticated) {
+      toast.info("Vui lòng đăng nhập để lưu bộ đề yêu thích.");
+      router.push("/login");
+      return;
+    }
+    const next = !isBookmarked;
+    setBookmarkBusy(true);
+    setBookmarkOverride({ deckId: deck.id, value: next });
+    try {
+      if (next) {
+        const res = await bookmarkService.addBookmark(deck.id);
+        toast.success(res.message);
+      } else {
+        const res = await bookmarkService.removeBookmark(deck.id);
+        toast.success(res.message);
+      }
+    } catch (err) {
+      setBookmarkOverride({ deckId: deck.id, value: !next });
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : "Không thể cập nhật danh sách đã lưu."
+      );
+    } finally {
+      setBookmarkBusy(false);
     }
   };
 
@@ -460,6 +504,24 @@ export function DeckWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant={isBookmarked ? "secondary" : "outline"}
+                size="sm"
+                disabled={bookmarkBusy}
+                onClick={handleToggleBookmark}
+                className={cn(
+                  isBookmarked &&
+                    "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15"
+                )}
+              >
+                <Bookmark
+                  className={cn("h-4 w-4", isBookmarked && "fill-current")}
+                  aria-hidden="true"
+                />
+                <span>{isBookmarked ? "Đã lưu" : "Lưu bộ đề"}</span>
+              </Button>
+
               <Button
                 type="button"
                 variant="outline"

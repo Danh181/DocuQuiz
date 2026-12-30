@@ -32,6 +32,7 @@ import {
   formatDateTime,
   formatVnd,
   getOrderStatusLabel,
+  isSafeExternalHttpsUrl,
 } from "@/lib/utils";
 import { paymentService } from "@/services";
 import type {
@@ -156,6 +157,10 @@ export default function CreditsPage() {
       const res = await paymentService.createOrder(pkg.code);
       const order = res.data;
       if (order.paymentUrl) {
+        if (!isSafeExternalHttpsUrl(order.paymentUrl)) {
+          toast.error("Đường dẫn thanh toán không hợp lệ. Vui lòng thử lại.");
+          return;
+        }
         toast.success("Đang chuyển sang cổng thanh toán VNPay...");
         window.location.assign(order.paymentUrl);
       } else {

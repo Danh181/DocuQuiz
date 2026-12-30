@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -61,6 +62,10 @@ public static partial class DocumentParser
     public const int MaxImagesPerRequest = 10;
     public const int MaxRawDocPageSpan = 200;
     public const int MaxPagesPerAiBatch = 40;
+    public const int MaxPdfTotalPages = 1000;
+    private const long MaxDocxUncompressedBytes = 100L * 1024 * 1024; // 100 MB Zip Bomb cap
+    private const int MaxDocxZipEntries = 2000;
+    private const double MaxDocxCompressionRatio = 100.0;
     private const int MaxPromptChars = 60_000;
     private const int MinAvgLettersForTextPdf = 80;
 
@@ -96,17 +101,103 @@ public static partial class DocumentParser
             throw new BadRequestException("Chỉ hỗ trợ file định dạng .pdf hoặc .docx.");
         }
 
-        if (ext == ".pdf" && !IsPdfMagicBytes(file.Content))
+        if (ext == ".pdf")
         {
-            throw new BadRequestException("Nội dung file không đúng định dạng PDF hợp lệ.");
+            if (!IsPdfMagicBytes(file.Content))
+            {
+                throw new BadRequestException("Nội dung file không đúng định dạng PDF hợp lệ.");
+            }
+
+            ValidatePdfPageCountLimit(file.Content);
         }
 
-        if (ext == ".docx" && !IsZipMagicBytes(file.Content))
+        if (ext == ".docx")
         {
-            throw new BadRequestException("Nội dung file không đúng định dạng DOCX hợp lệ.");
+            if (!IsZipMagicBytes(file.Content))
+            {
+                throw new BadRequestException("Nội dung file không đúng định dạng DOCX hợp lệ.");
+            }
+
+            ValidateDocxZipSafety(file.Content);
         }
 
         return ext;
+    }
+
+    private static void ValidateDocxZipSafety(byte[] docxBytes)
+    {
+        try
+        {
+            using var ms = new MemoryStream(docxBytes, writable: false);
+            using var archive = new ZipArchive(ms, ZipArchiveMode.Read, leaveOpen: false);
+
+            if (archive.Entries.Count == 0)
+            {
+                throw new BadRequestException("File DOCX không hợp lệ hoặc rỗng.");
+            }
+
+            if (archive.Entries.Count > MaxDocxZipEntries)
+            {
+                throw new BadRequestException("File DOCX chứa quá nhiều thành phần bên trong và không được chấp nhận.");
+            }
+
+            long totalUncompressed = 0;
+            foreach (var entry in archive.Entries)
+            {
+                if (entry.Length < 0)
+                {
+                    throw new BadRequestException("File DOCX có kích thước thành phần không hợp lệ.");
+                }
+
+                totalUncompressed += entry.Length;
+                if (totalUncompressed > MaxDocxUncompressedBytes)
+                {
+                    throw new BadRequestException("File DOCX sau giải nén vượt quá giới hạn an toàn (100 MB).");
+                }
+            }
+
+            if (totalUncompressed > 5L * 1024 * 1024 && docxBytes.Length > 0)
+            {
+                var ratio = totalUncompressed / (double)docxBytes.Length;
+                if (ratio > MaxDocxCompressionRatio)
+                {
+                    throw new BadRequestException("File DOCX có tỷ lệ nén bất thường và bị từ chối vì lý do bảo mật.");
+                }
+            }
+        }
+        catch (AppException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            throw new BadRequestException("File DOCX bị hỏng hoặc không đúng cấu trúc hợp lệ.");
+        }
+    }
+
+    private static void ValidatePdfPageCountLimit(byte[] pdfBytes)
+    {
+        try
+        {
+            using var doc = PdfPigDocument.Open(pdfBytes);
+            if (doc.NumberOfPages <= 0)
+            {
+                throw new BadRequestException("File PDF không có trang nào.");
+            }
+
+            if (doc.NumberOfPages > MaxPdfTotalPages)
+            {
+                throw new BadRequestException($"File PDF có {doc.NumberOfPages} trang, vượt quá giới hạn tối đa {MaxPdfTotalPages} trang.");
+            }
+        }
+        catch (AppException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            throw new BadRequestException("File PDF bị hỏng, có mật khẩu bảo vệ hoặc không thể đọc được.");
+        }
     }
 
     public static IReadOnlyList<(string MimeType, byte[] Content)> ValidateImageFiles(IReadOnlyList<UploadedFileData> images)

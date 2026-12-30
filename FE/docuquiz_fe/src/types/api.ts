@@ -10,6 +10,15 @@ export type DeckReportReason =
   | "Other";
 export type DeckReportStatus = "Pending" | "Dismissed" | "Resolved";
 export type ModerationAction = "Dismiss" | "Unpublish" | "UnpublishAndLockOwner";
+export type NotificationType =
+  | "DeckRated"
+  | "DeckUnpublished"
+  | "ReportSubmitted"
+  | "ReportDismissed"
+  | "ReportResolved"
+  | "PaymentSucceeded"
+  | "QuotaDeducted"
+  | "DailyQuotaReset";
 export type AiDifficulty = "Easy" | "Medium" | "Hard";
 export type AiLanguage = string;
 export type DocumentContentKind = "TextBased" | "ScannedPdf" | "ImageOnlyDocx";
@@ -30,19 +39,42 @@ export interface UserProfileResponse {
   email: string;
   displayName: string;
   role: UserRole;
+  hasPassword: boolean;
+  isGoogleLinked: boolean;
   quota: UserQuotaResponse;
   createdAt: string;
+}
+
+export interface SendOtpRequest {
+  email: string;
+}
+
+export interface VerifyOtpRequest {
+  email: string;
+  otpCode: string;
 }
 
 export interface RegisterRequest {
   email: string;
   password: string;
   displayName: string;
+  otpCode: string;
 }
 
 export interface LoginRequest {
   email: string;
   password: string;
+}
+
+export interface GoogleLoginRequest {
+  idToken: string;
+}
+
+export interface ResetPasswordRequest {
+  email: string;
+  otpCode: string;
+  newPassword: string;
+  confirmNewPassword: string;
 }
 
 export interface UpdateProfileRequest {
@@ -95,10 +127,23 @@ export interface DeckSummaryResponse {
   averageRating: number;
   ratingCount: number;
   createdAt: string;
+  isBookmarked?: boolean;
 }
 
 export interface DeckDetailResponse extends DeckSummaryResponse {
   questions: QuestionResponse[];
+}
+
+export interface BookmarkedDeckResponse extends DeckSummaryResponse {
+  bookmarkedAt: string;
+  isBookmarked: boolean;
+}
+
+export interface BookmarkQueryParams {
+  search?: string;
+  sourceType?: DeckSourceType;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface CreateDeckRequest {
@@ -230,12 +275,34 @@ export interface AdminDashboardSummaryResponse {
   newUsersToday: number;
   totalDecks: number;
   publicDecks: number;
-  totalQuestions: number;
   pendingReports: number;
   totalPaidOrders: number;
   totalRevenueVnd: number;
   revenueTodayVnd: number;
+  revenueThisWeekVnd: number;
+  revenueThisMonthVnd: number;
   totalCreditsSold: number;
+}
+
+export type AdminRevenuePeriod = "day" | "week" | "month";
+
+export interface RevenuePointResponse {
+  label: string;
+  periodStartDate: string;
+  periodEndDate: string;
+  revenueVnd: number;
+  paidOrderCount: number;
+  creditsSold: number;
+}
+
+export interface AdminRevenueReportResponse {
+  period: AdminRevenuePeriod | string;
+  fromDate: string;
+  toDate: string;
+  totalRevenueVnd: number;
+  totalPaidOrders: number;
+  totalCreditsSold: number;
+  points: RevenuePointResponse[];
 }
 
 export interface AdminUserSummaryResponse {
@@ -300,4 +367,34 @@ export interface DeckReportItemResponse {
   createdAt: string;
   reviewedAt?: string | null;
   reviewedByAdminDisplayName?: string | null;
+}
+
+// Notifications
+export interface NotificationResponse {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  linkUrl?: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface NotificationListResponse {
+  items: NotificationResponse[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  unreadCount: number;
+}
+
+export interface UnreadNotificationCountResponse {
+  unreadCount: number;
+}
+
+export interface NotificationQueryParams {
+  unreadOnly?: boolean;
+  page?: number;
+  pageSize?: number;
 }

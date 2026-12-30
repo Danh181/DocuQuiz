@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowUpRight,
+  Bookmark,
   BookOpen,
   BookOpenCheck,
   Coins,
@@ -12,13 +13,13 @@ import {
   LogOut,
   Menu,
   Plus,
-  ShieldCheck,
   Sparkles,
   X,
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/providers/auth-provider";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -30,7 +31,6 @@ interface SidebarNavItem {
   icon: React.ComponentType<{ className?: string }>;
   group: "study" | "account";
   authOnly?: boolean;
-  adminOnly?: boolean;
 }
 
 const SIDEBAR_ITEMS: SidebarNavItem[] = [
@@ -38,6 +38,13 @@ const SIDEBAR_ITEMS: SidebarNavItem[] = [
     href: "/your-quiz",
     label: "Bộ đề của tôi",
     icon: BookOpen,
+    group: "study",
+    authOnly: true,
+  },
+  {
+    href: "/bookmarks",
+    label: "Bộ đề đã lưu",
+    icon: Bookmark,
     group: "study",
     authOnly: true,
   },
@@ -60,13 +67,6 @@ const SIDEBAR_ITEMS: SidebarNavItem[] = [
     icon: Coins,
     group: "account",
   },
-  {
-    href: "/dashboard",
-    label: "Quản trị hệ thống",
-    icon: ShieldCheck,
-    group: "account",
-    adminOnly: true,
-  },
 ];
 
 function getSectionMeta(pathname: string): { title: string; subtitle: string } {
@@ -74,6 +74,12 @@ function getSectionMeta(pathname: string): { title: string; subtitle: string } {
     return {
       title: "Bộ đề của tôi",
       subtitle: "Quản lý học liệu và tiếp tục ôn tập",
+    };
+  }
+  if (pathname.startsWith("/bookmarks")) {
+    return {
+      title: "Bộ đề đã lưu",
+      subtitle: "Danh sách bộ đề yêu thích để mở ôn luyện nhanh",
     };
   }
   if (pathname.startsWith("/explore")) {
@@ -100,10 +106,10 @@ function getSectionMeta(pathname: string): { title: string; subtitle: string } {
       subtitle: "Hồ sơ, hạn mức AI và bảo mật",
     };
   }
-  if (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) {
+  if (pathname.startsWith("/notifications")) {
     return {
-      title: "Dashboard Quản trị",
-      subtitle: "Giám sát hệ thống, người dùng, gói Credit và kiểm duyệt",
+      title: "Thông báo",
+      subtitle: "Theo dõi đánh giá bộ đề, lượt AI, thanh toán và kiểm duyệt",
     };
   }
   return { title: "DocuQuiz", subtitle: "AI Study Studio" };
@@ -117,11 +123,10 @@ interface WorkspaceShellProps {
 export function WorkspaceShell({ children, className }: WorkspaceShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, isAuthenticated, isAdmin, isLoading, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   const visibleItems = SIDEBAR_ITEMS.filter((item) => {
-    if (item.adminOnly) return isAdmin;
     if (item.authOnly) return isAuthenticated;
     return true;
   });
@@ -372,6 +377,7 @@ export function WorkspaceShell({ children, className }: WorkspaceShellProps) {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <NotificationBell />
             <ThemeToggle />
 
             {!isLoading && isAuthenticated && user ? (

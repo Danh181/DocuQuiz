@@ -36,7 +36,8 @@ public class ExploreController : ControllerBase
         [FromQuery] ExploreQueryRequest query,
         CancellationToken cancellationToken)
     {
-        var result = await _deckService.GetExploreDecksAsync(query, cancellationToken);
+        var requesterId = User.GetOptionalUserId();
+        var result = await _deckService.GetExploreDecksAsync(query, requesterId, cancellationToken);
         return Ok(new ApiResponse<PagedResult<DeckSummaryResponse>>(
             StatusCodes.Status200OK,
             "Lấy danh sách bộ đề công khai thành công.",
@@ -50,7 +51,8 @@ public class ExploreController : ControllerBase
         string shareSlug,
         CancellationToken cancellationToken)
     {
-        var deck = await _deckService.GetPublicDeckBySlugAsync(shareSlug, cancellationToken);
+        var requesterId = User.GetOptionalUserId();
+        var deck = await _deckService.GetPublicDeckBySlugAsync(shareSlug, requesterId, User.IsAdmin(), cancellationToken);
         return Ok(new ApiResponse<DeckDetailResponse>(
             StatusCodes.Status200OK,
             "Lấy chi tiết bộ đề công khai thành công.",

@@ -43,7 +43,7 @@ public class DecksController : ControllerBase
         CancellationToken cancellationToken)
     {
         var requesterId = User.GetOptionalUserId();
-        var deck = await _deckService.GetByIdAsync(id, requesterId, cancellationToken);
+        var deck = await _deckService.GetByIdAsync(id, requesterId, User.IsAdmin(), cancellationToken);
         return Ok(new ApiResponse<DeckDetailResponse>(
             StatusCodes.Status200OK,
             "Lấy chi tiết bộ đề thành công.",
@@ -58,7 +58,7 @@ public class DecksController : ControllerBase
         CancellationToken cancellationToken)
     {
         var requesterId = User.GetOptionalUserId();
-        var deck = await _deckService.GetByShareSlugAsync(shareSlug, requesterId, cancellationToken);
+        var deck = await _deckService.GetByShareSlugAsync(shareSlug, requesterId, User.IsAdmin(), cancellationToken);
         return Ok(new ApiResponse<DeckDetailResponse>(
             StatusCodes.Status200OK,
             "Lấy chi tiết bộ đề thành công.",

@@ -17,13 +17,10 @@ public static partial class ContentModerationHelper
 
     public static void ValidatePublicContent(string title, string? description)
     {
-        var combined = $"{title} {description}".ToLowerInvariant();
-        foreach (var phrase in BannedPhrases)
+        var combined = $"{title} {description}";
+        if (ContainsBannedPhrase(combined))
         {
-            if (combined.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new BadRequestException("Nội dung chứa từ khóa không phù hợp để đăng công khai trên Explore.");
-            }
+            throw new BadRequestException("Nội dung chứa từ khóa không phù hợp để đăng công khai trên Explore.");
         }
 
         if (SuspiciousSpamLinkRegex().IsMatch(combined))
@@ -32,6 +29,34 @@ public static partial class ContentModerationHelper
         }
     }
 
+    public static bool ContainsForbiddenContent(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        return ContainsBannedPhrase(text) ||
+               SuspiciousSpamLinkRegex().IsMatch(text) ||
+               DangerousHtmlPayloadRegex().IsMatch(text);
+    }
+
+    private static bool ContainsBannedPhrase(string text)
+    {
+        foreach (var phrase in BannedPhrases)
+        {
+            if (text.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     [GeneratedRegex(@"(https?://\S+\.(xyz|top|club|bet|casino))", RegexOptions.IgnoreCase)]
     private static partial Regex SuspiciousSpamLinkRegex();
+
+    [GeneratedRegex(@"<\s*script\b|javascript\s*:|on(error|load|click)\s*=", RegexOptions.IgnoreCase)]
+    private static partial Regex DangerousHtmlPayloadRegex();
 }

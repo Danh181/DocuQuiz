@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DocuQuiz_BE.BLL.Common;
 using DocuQuiz_BE.BLL.DTOs.Auth;
+using DocuQuiz_BE.BLL.DTOs.Bookmarks;
 using DocuQuiz_BE.BLL.DTOs.Decks;
 using DocuQuiz_BE.BLL.DTOs.Questions;
 using DocuQuiz_BE.DAL.Entities;
@@ -29,6 +30,8 @@ public static class EntityMapper
             user.Email,
             user.DisplayName,
             user.Role,
+            !string.IsNullOrWhiteSpace(user.PasswordHash),
+            !string.IsNullOrWhiteSpace(user.GoogleId),
             ToQuotaResponse(user),
             user.CreatedAt);
 
@@ -67,7 +70,7 @@ public static class EntityMapper
         return reference ?? doc;
     }
 
-    public static DeckSummaryResponse ToDeckSummary(DeckSummaryProjection projection)
+    public static DeckSummaryResponse ToDeckSummary(DeckSummaryProjection projection, bool isBookmarked = false)
         => new(
             projection.Deck.Id,
             projection.Deck.OwnerId,
@@ -81,9 +84,28 @@ public static class EntityMapper
             projection.QuestionCount,
             projection.AverageRating,
             projection.RatingCount,
-            projection.Deck.CreatedAt);
+            projection.Deck.CreatedAt,
+            isBookmarked);
 
-    public static DeckDetailResponse ToDeckDetail(Deck deck, string? ownerDisplayNameOverride = null)
+    public static BookmarkedDeckResponse ToBookmarkedDeck(BookmarkedDeckProjection projection)
+        => new(
+            projection.Deck.Id,
+            projection.Deck.OwnerId,
+            projection.OwnerDisplayName,
+            projection.Deck.Title,
+            projection.Deck.Description,
+            projection.Deck.SourceDocumentName,
+            projection.Deck.SourceType,
+            projection.Deck.IsPublic,
+            projection.Deck.ShareSlug,
+            projection.QuestionCount,
+            projection.AverageRating,
+            projection.RatingCount,
+            projection.Deck.CreatedAt,
+            projection.BookmarkedAt,
+            IsBookmarked: true);
+
+    public static DeckDetailResponse ToDeckDetail(Deck deck, string? ownerDisplayNameOverride = null, bool isBookmarked = false)
     {
         var questions = deck.Questions
             .OrderBy(q => q.OrderIndex)
@@ -109,7 +131,8 @@ public static class EntityMapper
             averageRating,
             ratingCount,
             deck.CreatedAt,
-            questions);
+            questions,
+            isBookmarked);
     }
 
     public static string SerializeOptions(IEnumerable<string> options)

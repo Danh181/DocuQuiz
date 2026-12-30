@@ -10,9 +10,13 @@ import type {
   AdminCreateUserRequest,
   AdminDashboardSummaryResponse,
   AdminPaymentOrderResponse,
+  AdminRevenuePeriod,
+  AdminRevenueReportResponse,
   AdminUpdateUserRequest,
   AdminUserSummaryResponse,
   AiGenerateResultResponse,
+  BookmarkedDeckResponse,
+  BookmarkQueryParams,
   ChangePasswordRequest,
   CreateDeckRequest,
   CreditPackageResponse,
@@ -24,8 +28,11 @@ import type {
   DeckReportStatus,
   DeckSummaryResponse,
   ExploreQueryParams,
+  GoogleLoginRequest,
   LoginRequest,
   ModerationAction,
+  NotificationListResponse,
+  NotificationQueryParams,
   PaymentOrderResponse,
   PaymentOrderStatus,
   QuestionResponse,
@@ -33,21 +40,48 @@ import type {
   RegisterRequest,
   ReportDeckRequest,
   ReportedDeckSummaryResponse,
+  ResetPasswordRequest,
+  SendOtpRequest,
   TocScanResponse,
+  UnreadNotificationCountResponse,
   UpdateDeckRequest,
   UpdateProfileRequest,
   UserProfileResponse,
   UserRole,
   UserStatus,
+  VerifyOtpRequest,
   VnPayPaymentResultResponse,
 } from "@/types/api";
 
 export const authService = {
+  sendRegisterOtp: (body: SendOtpRequest) =>
+    api.post<ApiResponse>("/api/auth/register/send-otp", body, {
+      skipAuth: true,
+    }),
+
   register: (body: RegisterRequest) =>
     api.post<ApiResponse>("/api/auth/register", body, { skipAuth: true }),
 
   login: (body: LoginRequest) =>
     api.post<AuthTokenApiResponse>("/api/auth/login", body, { skipAuth: true }),
+
+  googleLogin: (body: GoogleLoginRequest) =>
+    api.post<AuthTokenApiResponse>("/api/auth/google", body, {
+      skipAuth: true,
+    }),
+
+  sendForgotPasswordOtp: (body: SendOtpRequest) =>
+    api.post<ApiResponse>("/api/auth/forgot-password", body, {
+      skipAuth: true,
+    }),
+
+  verifyForgotPasswordOtp: (body: VerifyOtpRequest) =>
+    api.post<ApiResponse>("/api/auth/forgot-password/verify-otp", body, {
+      skipAuth: true,
+    }),
+
+  resetPassword: (body: ResetPasswordRequest) =>
+    api.post<ApiResponse>("/api/auth/reset-password", body, { skipAuth: true }),
 
   logout: (refreshToken: string) =>
     api.post<ApiResponse>("/api/auth/logout", { refreshToken }),
@@ -209,6 +243,12 @@ export const adminService = {
       "/api/admin/dashboard"
     ),
 
+  getRevenueReport: (params?: { period?: AdminRevenuePeriod; count?: number }) =>
+    api.get<ApiDataResponse<AdminRevenueReportResponse>>(
+      "/api/admin/dashboard/revenue",
+      params as QueryParams
+    ),
+
   getUsers: (params?: {
     search?: string;
     role?: UserRole;
@@ -285,4 +325,40 @@ export const adminService = {
     api.post<ApiResponse>(`/api/moderation/decks/${deckId}/resolve`, {
       action,
     }),
+};
+
+export const notificationService = {
+  getMyNotifications: (params?: NotificationQueryParams) =>
+    api.get<ApiDataResponse<NotificationListResponse>>(
+      "/api/notifications",
+      params as QueryParams
+    ),
+
+  getUnreadCount: () =>
+    api.get<ApiDataResponse<UnreadNotificationCountResponse>>(
+      "/api/notifications/unread-count"
+    ),
+
+  markAsRead: (id: string) =>
+    api.patch<ApiResponse>(`/api/notifications/${id}/read`),
+
+  markAllAsRead: () =>
+    api.patch<ApiResponse>("/api/notifications/read-all"),
+
+  deleteNotification: (id: string) =>
+    api.delete<ApiResponse>(`/api/notifications/${id}`),
+};
+
+export const bookmarkService = {
+  getMyBookmarks: (params?: BookmarkQueryParams) =>
+    api.get<ApiDataResponse<PagedResult<BookmarkedDeckResponse>>>(
+      "/api/bookmarks",
+      params as QueryParams
+    ),
+
+  addBookmark: (deckId: string) =>
+    api.post<ApiResponse>(`/api/bookmarks/${deckId}`),
+
+  removeBookmark: (deckId: string) =>
+    api.delete<ApiResponse>(`/api/bookmarks/${deckId}`),
 };

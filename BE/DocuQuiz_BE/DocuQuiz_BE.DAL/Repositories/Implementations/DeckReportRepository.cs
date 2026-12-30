@@ -41,38 +41,63 @@ public class DeckReportRepository : GenericRepository<DeckReport>, IDeckReportRe
             baseQuery = baseQuery.Where(r => r.Status == status.Value);
         }
 
-        var grouped = baseQuery
-            .GroupBy(r => new
+        var groupedByDeck = baseQuery
+            .GroupBy(r => r.DeckId)
+            .Select(g => new
             {
-                r.DeckId,
-                DeckTitle = r.Deck.Title,
-                r.Deck.ShareSlug,
-                r.Deck.IsPublic,
-                r.Deck.OwnerId,
-                OwnerEmail = r.Deck.Owner.Email,
-                OwnerDisplayName = r.Deck.Owner.DisplayName,
-                OwnerStatus = r.Deck.Owner.Status
-            })
-            .Select(g => new ReportedDeckProjection(
-                g.Key.DeckId,
-                g.Key.DeckTitle,
-                g.Key.ShareSlug,
-                g.Key.IsPublic,
-                g.Key.OwnerId,
-                g.Key.OwnerEmail,
-                g.Key.OwnerDisplayName,
-                g.Key.OwnerStatus,
-                g.Count(),
-                g.Max(x => x.CreatedAt)));
+                DeckId = g.Key,
+                ReportCount = g.Count(),
+                LatestReportedAt = g.Max(x => x.CreatedAt)
+            });
 
-        var totalCount = await grouped.CountAsync(cancellationToken);
+        var totalCount = await groupedByDeck.CountAsync(cancellationToken);
+        if (totalCount == 0)
+        {
+            return ([], 0);
+        }
 
-        var items = await grouped
+        var pageStats = await groupedByDeck
             .OrderByDescending(x => x.ReportCount)
             .ThenByDescending(x => x.LatestReportedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
+
+        var deckIds = pageStats.Select(x => x.DeckId).ToList();
+        var decks = await Context.Decks
+            .AsNoTracking()
+            .Where(d => deckIds.Contains(d.Id))
+            .Select(d => new
+            {
+                d.Id,
+                d.Title,
+                d.ShareSlug,
+                d.IsPublic,
+                d.OwnerId,
+                OwnerEmail = d.Owner.Email,
+                OwnerDisplayName = d.Owner.DisplayName,
+                OwnerStatus = d.Owner.Status
+            })
+            .ToDictionaryAsync(d => d.Id, cancellationToken);
+
+        var items = new List<ReportedDeckProjection>(pageStats.Count);
+        foreach (var stat in pageStats)
+        {
+            if (decks.TryGetValue(stat.DeckId, out var deck))
+            {
+                items.Add(new ReportedDeckProjection(
+                    deck.Id,
+                    deck.Title,
+                    deck.ShareSlug,
+                    deck.IsPublic,
+                    deck.OwnerId,
+                    deck.OwnerEmail,
+                    deck.OwnerDisplayName,
+                    deck.OwnerStatus,
+                    stat.ReportCount,
+                    stat.LatestReportedAt));
+            }
+        }
 
         return (items, totalCount);
     }

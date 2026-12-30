@@ -26,12 +26,13 @@ public class QuestionService : IQuestionService
     public async Task<IReadOnlyList<QuestionResponse>> GetByDeckIdAsync(
         Guid deckId,
         Guid? requesterUserId,
+        bool isAdmin = false,
         CancellationToken cancellationToken = default)
     {
         var deck = await _deckRepository.GetByIdAsync(deckId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy bộ đề.");
 
-        if (!deck.IsPublic && deck.OwnerId != requesterUserId)
+        if (!deck.IsPublic && !isAdmin && deck.OwnerId != requesterUserId)
         {
             if (requesterUserId.HasValue)
             {

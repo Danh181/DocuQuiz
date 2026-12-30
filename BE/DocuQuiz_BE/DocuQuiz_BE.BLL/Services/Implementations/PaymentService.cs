@@ -18,6 +18,7 @@ public class PaymentService : IPaymentService
     private readonly IPaymentOrderRepository _paymentOrderRepository;
     private readonly ICreditPackageRepository _creditPackageRepository;
     private readonly IUserRepository _userRepository;
+    private readonly INotificationRepository _notificationRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly VnPayOptions _vnPayOptions;
 
@@ -25,12 +26,14 @@ public class PaymentService : IPaymentService
         IPaymentOrderRepository paymentOrderRepository,
         ICreditPackageRepository creditPackageRepository,
         IUserRepository userRepository,
+        INotificationRepository notificationRepository,
         IUnitOfWork unitOfWork,
         IOptions<VnPayOptions> vnPayOptions)
     {
         _paymentOrderRepository = paymentOrderRepository;
         _creditPackageRepository = creditPackageRepository;
         _userRepository = userRepository;
+        _notificationRepository = notificationRepository;
         _unitOfWork = unitOfWork;
         _vnPayOptions = vnPayOptions.Value;
     }
@@ -180,12 +183,19 @@ public class PaymentService : IPaymentService
                 throw new ConflictException($"Đơn hàng '{order.OrderCode}' đã được xác nhận thanh toán trước đó.");
             }
 
-            order.Status = PaymentOrderStatus.Paid;
-            order.PaidAt = DateTime.UtcNow;
-            order.User.PaidCredits += order.CreditsAdded;
+            var nowUtc = DateTime.UtcNow;
+            var claimed = await _paymentOrderRepository.TryMarkAsPaidAsync(order.Id, nowUtc, ct);
+            if (!claimed)
+            {
+                throw new ConflictException($"Đơn hàng '{order.OrderCode}' đã được xác nhận thanh toán trước đó.");
+            }
 
-            _paymentOrderRepository.Update(order);
-            _userRepository.Update(order.User);
+            await _userRepository.AddPaidCreditsAtomicallyAsync(order.UserId, order.CreditsAdded, ct);
+            var newBalance = await _userRepository.GetPaidCreditsNoTrackingAsync(order.UserId, ct);
+
+            await _notificationRepository.AddAsync(
+                NotificationFactory.PaymentSucceeded(order.UserId, order.OrderCode, order.CreditsAdded, newBalance),
+                ct);
             await _unitOfWork.SaveChangesAsync(ct);
         }, cancellationToken);
     }
@@ -247,12 +257,29 @@ public class PaymentService : IPaymentService
                     GetVnPayErrorMessage(parsed.ResponseCode));
             }
 
-            order.Status = PaymentOrderStatus.Paid;
-            order.PaidAt = DateTime.UtcNow;
-            order.User.PaidCredits += order.CreditsAdded;
+            var nowUtc = DateTime.UtcNow;
+            var claimed = await _paymentOrderRepository.TryMarkAsPaidAsync(order.Id, nowUtc, ct);
+            if (!claimed)
+            {
+                return new VnPayPaymentResultResponse(
+                    true,
+                    order.OrderCode,
+                    order.AmountVnd,
+                    order.CreditsAdded,
+                    PaymentOrderStatus.Paid,
+                    parsed.ResponseCode,
+                    parsed.TransactionNo,
+                    parsed.BankCode,
+                    order.PaidAt ?? nowUtc,
+                    "Thanh toán thành công. Credit đã được cộng vào tài khoản của bạn.");
+            }
 
-            _paymentOrderRepository.Update(order);
-            _userRepository.Update(order.User);
+            await _userRepository.AddPaidCreditsAtomicallyAsync(order.UserId, order.CreditsAdded, ct);
+            var newBalance = await _userRepository.GetPaidCreditsNoTrackingAsync(order.UserId, ct);
+
+            await _notificationRepository.AddAsync(
+                NotificationFactory.PaymentSucceeded(order.UserId, order.OrderCode, order.CreditsAdded, newBalance),
+                ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
             return new VnPayPaymentResultResponse(
@@ -260,11 +287,11 @@ public class PaymentService : IPaymentService
                 order.OrderCode,
                 order.AmountVnd,
                 order.CreditsAdded,
-                order.Status,
+                PaymentOrderStatus.Paid,
                 parsed.ResponseCode,
                 parsed.TransactionNo,
                 parsed.BankCode,
-                order.PaidAt,
+                nowUtc,
                 $"Thanh toán thành công! Đã cộng {order.CreditsAdded} Credit vào tài khoản.");
         }, cancellationToken);
     }
@@ -309,12 +336,19 @@ public class PaymentService : IPaymentService
 
             if (parsed.IsPaymentSuccess)
             {
-                order.Status = PaymentOrderStatus.Paid;
-                order.PaidAt = DateTime.UtcNow;
-                order.User.PaidCredits += order.CreditsAdded;
+                var nowUtc = DateTime.UtcNow;
+                var claimed = await _paymentOrderRepository.TryMarkAsPaidAsync(order.Id, nowUtc, ct);
+                if (!claimed)
+                {
+                    return new VnPayIpnResponse("02", "Order already confirmed");
+                }
 
-                _paymentOrderRepository.Update(order);
-                _userRepository.Update(order.User);
+                await _userRepository.AddPaidCreditsAtomicallyAsync(order.UserId, order.CreditsAdded, ct);
+                var newBalance = await _userRepository.GetPaidCreditsNoTrackingAsync(order.UserId, ct);
+
+                await _notificationRepository.AddAsync(
+                    NotificationFactory.PaymentSucceeded(order.UserId, order.OrderCode, order.CreditsAdded, newBalance),
+                    ct);
                 await _unitOfWork.SaveChangesAsync(ct);
             }
             else if (order.Status == PaymentOrderStatus.Pending && order.CreatedAt.AddMinutes(OrderExpiryMinutes) <= DateTime.UtcNow)

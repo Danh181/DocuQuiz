@@ -13,17 +13,20 @@ public class DeckService : IDeckService
     private readonly IDeckRepository _deckRepository;
     private readonly IQuestionRepository _questionRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IDeckBookmarkRepository _bookmarkRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public DeckService(
         IDeckRepository deckRepository,
         IQuestionRepository questionRepository,
         IUserRepository userRepository,
+        IDeckBookmarkRepository bookmarkRepository,
         IUnitOfWork unitOfWork)
     {
         _deckRepository = deckRepository;
         _questionRepository = questionRepository;
         _userRepository = userRepository;
+        _bookmarkRepository = bookmarkRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -41,8 +44,13 @@ public class DeckService : IDeckService
             query.PageSize,
             cancellationToken);
 
+        var bookmarkedIds = await _bookmarkRepository.GetBookmarkedDeckIdsAsync(
+            ownerId,
+            items.Select(i => i.Deck.Id),
+            cancellationToken);
+
         return PagedResult<DeckSummaryResponse>.Create(
-            items.Select(EntityMapper.ToDeckSummary).ToList(),
+            items.Select(i => EntityMapper.ToDeckSummary(i, bookmarkedIds.Contains(i.Deck.Id))).ToList(),
             query.Page,
             query.PageSize,
             totalCount);
@@ -51,12 +59,13 @@ public class DeckService : IDeckService
     public async Task<DeckDetailResponse> GetByIdAsync(
         Guid deckId,
         Guid? requesterUserId,
+        bool isAdmin = false,
         CancellationToken cancellationToken = default)
     {
         var deck = await _deckRepository.GetByIdWithDetailsAsync(deckId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy bộ đề.");
 
-        if (!deck.IsPublic && deck.OwnerId != requesterUserId)
+        if (!deck.IsPublic && !isAdmin && deck.OwnerId != requesterUserId)
         {
             if (requesterUserId.HasValue)
             {
@@ -66,12 +75,16 @@ public class DeckService : IDeckService
             throw new NotFoundException("Không tìm thấy bộ đề.");
         }
 
-        return EntityMapper.ToDeckDetail(deck);
+        var isBookmarked = requesterUserId.HasValue &&
+            await _bookmarkRepository.ExistsAsync(requesterUserId.Value, deck.Id, cancellationToken);
+
+        return EntityMapper.ToDeckDetail(deck, isBookmarked: isBookmarked);
     }
 
     public async Task<DeckDetailResponse> GetByShareSlugAsync(
         string shareSlug,
         Guid? requesterUserId,
+        bool isAdmin = false,
         CancellationToken cancellationToken = default)
     {
         var normalizedSlug = shareSlug.Trim().ToLowerInvariant();
@@ -83,12 +96,15 @@ public class DeckService : IDeckService
         var deck = await _deckRepository.GetByShareSlugWithDetailsAsync(normalizedSlug, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy bộ đề.");
 
-        if (!deck.IsPublic && deck.OwnerId != requesterUserId)
+        if (!deck.IsPublic && !isAdmin && deck.OwnerId != requesterUserId)
         {
             throw new NotFoundException("Bộ đề không tồn tại hoặc đang ở chế độ riêng tư.");
         }
 
-        return EntityMapper.ToDeckDetail(deck);
+        var isBookmarked = requesterUserId.HasValue &&
+            await _bookmarkRepository.ExistsAsync(requesterUserId.Value, deck.Id, cancellationToken);
+
+        return EntityMapper.ToDeckDetail(deck, isBookmarked: isBookmarked);
     }
 
     public async Task<DeckDetailResponse> CreateManualDeckAsync(
@@ -255,6 +271,7 @@ public class DeckService : IDeckService
 
     public async Task<PagedResult<DeckSummaryResponse>> GetExploreDecksAsync(
         ExploreQueryRequest query,
+        Guid? requesterUserId = null,
         CancellationToken cancellationToken = default)
     {
         var (items, totalCount) = await _deckRepository.GetPagedPublicAsync(
@@ -265,14 +282,25 @@ public class DeckService : IDeckService
             query.PageSize,
             cancellationToken);
 
+        HashSet<Guid> bookmarkedIds = requesterUserId.HasValue
+            ? await _bookmarkRepository.GetBookmarkedDeckIdsAsync(
+                requesterUserId.Value,
+                items.Select(i => i.Deck.Id),
+                cancellationToken)
+            : [];
+
         return PagedResult<DeckSummaryResponse>.Create(
-            items.Select(EntityMapper.ToDeckSummary).ToList(),
+            items.Select(i => EntityMapper.ToDeckSummary(i, bookmarkedIds.Contains(i.Deck.Id))).ToList(),
             query.Page,
             query.PageSize,
             totalCount);
     }
 
-    public async Task<DeckDetailResponse> GetPublicDeckBySlugAsync(string shareSlug, CancellationToken cancellationToken = default)
+    public async Task<DeckDetailResponse> GetPublicDeckBySlugAsync(
+        string shareSlug,
+        Guid? requesterUserId = null,
+        bool isAdmin = false,
+        CancellationToken cancellationToken = default)
     {
         var normalizedSlug = shareSlug.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(normalizedSlug))
@@ -281,12 +309,15 @@ public class DeckService : IDeckService
         }
 
         var deck = await _deckRepository.GetByShareSlugWithDetailsAsync(normalizedSlug, cancellationToken);
-        if (deck is null || !deck.IsPublic)
+        if (deck is null || (!deck.IsPublic && !isAdmin))
         {
             throw new NotFoundException("Không tìm thấy bộ đề công khai.");
         }
 
-        return EntityMapper.ToDeckDetail(deck);
+        var isBookmarked = requesterUserId.HasValue &&
+            await _bookmarkRepository.ExistsAsync(requesterUserId.Value, deck.Id, cancellationToken);
+
+        return EntityMapper.ToDeckDetail(deck, isBookmarked: isBookmarked);
     }
 
     private async Task<string> GenerateUniqueShareSlugAsync(string title, CancellationToken cancellationToken)

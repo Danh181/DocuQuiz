@@ -1,34 +1,44 @@
 using DocuQuiz_BE.BLL.Common;
 using DocuQuiz_BE.BLL.DTOs.Moderation;
 using DocuQuiz_BE.BLL.Exceptions;
+using DocuQuiz_BE.BLL.Options;
+using DocuQuiz_BE.BLL.Services.Helpers;
 using DocuQuiz_BE.BLL.Services.Interfaces;
 using DocuQuiz_BE.DAL.Entities;
 using DocuQuiz_BE.DAL.Repositories.Interfaces;
+using Microsoft.Extensions.Options;
 
 namespace DocuQuiz_BE.BLL.Services.Implementations;
 
 public class ModerationService : IModerationService
 {
-    public const int AutoHideReportThreshold = 5;
+    public const int DefaultAutoHideReportThreshold = 5;
 
     private readonly IDeckRepository _deckRepository;
     private readonly IDeckReportRepository _deckReportRepository;
     private readonly IUserRepository _userRepository;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
+    private readonly INotificationRepository _notificationRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly int _autoHideReportThreshold;
 
     public ModerationService(
         IDeckRepository deckRepository,
         IDeckReportRepository deckReportRepository,
         IUserRepository userRepository,
         IRefreshTokenRepository refreshTokenRepository,
-        IUnitOfWork unitOfWork)
+        INotificationRepository notificationRepository,
+        IUnitOfWork unitOfWork,
+        IOptions<ModerationOptions> moderationOptions)
     {
         _deckRepository = deckRepository;
         _deckReportRepository = deckReportRepository;
         _userRepository = userRepository;
         _refreshTokenRepository = refreshTokenRepository;
+        _notificationRepository = notificationRepository;
         _unitOfWork = unitOfWork;
+        var configured = moderationOptions.Value.AutoHideReportThreshold;
+        _autoHideReportThreshold = configured > 0 ? configured : DefaultAutoHideReportThreshold;
     }
 
     public async Task<bool> ReportDeckAsync(
@@ -67,12 +77,15 @@ public class ModerationService : IModerationService
         return await _unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             await _deckReportRepository.AddAsync(report, ct);
+            await _notificationRepository.AddAsync(
+                NotificationFactory.ReportSubmitted(reporterId, deck.Title, deck.ShareSlug),
+                ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
             var pendingCount = await _deckReportRepository.CountPendingByDeckIdAsync(deckId, ct);
             var autoHidden = false;
 
-            if (pendingCount >= AutoHideReportThreshold && deck.IsPublic)
+            if (pendingCount >= _autoHideReportThreshold && deck.IsPublic)
             {
                 deck.IsPublic = false;
                 _deckRepository.Update(deck);
@@ -181,6 +194,25 @@ public class ModerationService : IModerationService
             {
                 deck.IsPublic = false;
                 _deckRepository.Update(deck);
+            }
+
+            var notifications = new List<Notification>();
+            var distinctReporters = pendingReports.Select(r => r.ReporterId).Distinct();
+            foreach (var reporterId in distinctReporters)
+            {
+                notifications.Add(request.Action == ModerationAction.Dismiss
+                    ? NotificationFactory.ReportDismissed(reporterId, deck.Title, deck.ShareSlug)
+                    : NotificationFactory.ReportResolved(reporterId, deck.Title));
+            }
+
+            if (request.Action is ModerationAction.Unpublish or ModerationAction.UnpublishAndLockOwner)
+            {
+                notifications.Add(NotificationFactory.DeckUnpublished(deck.OwnerId, deck.Id, deck.Title));
+            }
+
+            if (notifications.Count > 0)
+            {
+                await _notificationRepository.AddRangeAsync(notifications, ct);
             }
 
             if (ownerToLock is not null && ownerToLock.Status == UserStatus.Active)

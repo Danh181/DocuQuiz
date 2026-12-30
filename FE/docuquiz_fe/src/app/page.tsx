@@ -22,6 +22,7 @@ import {
 import { PageShell } from "@/components/layout/page-shell";
 import { useAuth } from "@/components/providers/auth-provider";
 import { DeckCard } from "@/components/shared/deck-card";
+import { HomeDeckSearch } from "@/components/shared/home-deck-search";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -114,15 +115,14 @@ export default function HomePage() {
   return (
     <PageShell>
       {/* CENTERED HERO SECTION */}
-      <section className="relative overflow-hidden border-b border-border/80 bg-gradient-to-b from-primary/8 via-card/60 to-background">
+      <section className="relative border-b border-border/80 bg-gradient-to-b from-primary/8 via-card/60 to-background">
         <div
           aria-hidden="true"
-          className="studio-dot-grid pointer-events-none absolute inset-0 opacity-45"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 left-1/2 h-80 w-[760px] -translate-x-1/2 rounded-full bg-gradient-to-r from-primary/18 via-ai/15 to-info/18 blur-3xl"
-        />
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div className="studio-dot-grid absolute inset-0 opacity-45" />
+          <div className="absolute -top-24 left-1/2 h-80 w-[760px] -translate-x-1/2 rounded-full bg-gradient-to-r from-primary/18 via-ai/15 to-info/18 blur-3xl" />
+        </div>
 
         <div className="relative mx-auto flex max-w-4xl flex-col items-center px-4 py-16 text-center sm:px-6 lg:py-24 lg:px-8">
           <Badge variant="ai" className="px-4 py-1.5 text-sm shadow-2xs">
@@ -196,6 +196,9 @@ export default function HomePage() {
               </p>
             </div>
           </div>
+
+          {/* Live Autocomplete Search Bar */}
+          <HomeDeckSearch />
         </div>
       </section>
 

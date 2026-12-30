@@ -28,6 +28,19 @@ public class PaymentOrderRepository : GenericRepository<PaymentOrder>, IPaymentO
                 setters => setters.SetProperty(p => p.Status, PaymentOrderStatus.Expired),
                 cancellationToken);
 
+    public async Task<bool> TryMarkAsPaidAsync(Guid orderId, DateTime paidAtUtc, CancellationToken cancellationToken = default)
+    {
+        var affected = await DbSet
+            .Where(p => p.Id == orderId && p.Status != PaymentOrderStatus.Paid)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(p => p.Status, PaymentOrderStatus.Paid)
+                    .SetProperty(p => p.PaidAt, paidAtUtc),
+                cancellationToken);
+
+        return affected == 1;
+    }
+
     public async Task<(IReadOnlyList<PaymentOrder> Items, int TotalCount)> GetPagedByUserIdAsync(
         Guid userId,
         int page,
@@ -63,7 +76,7 @@ public class PaymentOrderRepository : GenericRepository<PaymentOrder>, IPaymentO
             query = query.Where(p =>
                 EF.Functions.ILike(p.OrderCode, pattern, "\\") ||
                 EF.Functions.ILike(p.User.Email, pattern, "\\") ||
-                EF.Functions.ILike(p.User.DisplayName, pattern, "\\"));
+                EF.Functions.ILike(PostgresDbFunctions.Unaccent(p.User.DisplayName), PostgresDbFunctions.Unaccent(pattern), "\\"));
         }
 
         if (status.HasValue)

@@ -2,1344 +2,1181 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
+  ArrowRight,
   BarChart3,
   BookOpen,
   CheckCircle2,
   Coins,
   CreditCard,
-  Eye,
   Flag,
-  Loader2,
-  Lock,
-  Pencil,
-  Plus,
   RefreshCw,
-  Search,
-  ShieldAlert,
   ShieldCheck,
-  Trash2,
-  Unlock,
+  TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
-import { PageShell } from "@/components/layout/page-shell";
-import { useAuth } from "@/components/providers/auth-provider";
-import { Pagination } from "@/components/shared/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
 import {
+  cn,
   formatDate,
   formatDateTime,
   formatVnd,
   getOrderStatusLabel,
-  getReportReasonLabel,
-  getReportStatusLabel,
-  getUserStatusLabel,
 } from "@/lib/utils";
 import { adminService } from "@/services";
 import type {
   AdminDashboardSummaryResponse,
   AdminPaymentOrderResponse,
-  AdminUserSummaryResponse,
-  CreditPackageResponse,
-  DeckReportItemResponse,
-  DeckReportStatus,
-  ModerationAction,
-  PaymentOrderStatus,
-  ReportedDeckSummaryResponse,
-  UserRole,
-  UserStatus,
+  AdminRevenuePeriod,
+  AdminRevenueReportResponse,
+  RevenuePointResponse,
 } from "@/types/api";
 
-export default function AdminPage() {
-  const router = useRouter();
-  const { isAuthenticated, isAdmin, isLoading: authLoading } = useAuth();
+const PERIOD_COUNT_OPTIONS: Record<AdminRevenuePeriod, number[]> = {
+  day: [7, 14, 30],
+  week: [4, 8, 12],
+  month: [6, 12],
+};
 
-  // Dashboard
-  const [summary, setSummary] = React.useState<AdminDashboardSummaryResponse | null>(
-    null
-  );
-  const [loadingSummary, setLoadingSummary] = React.useState(true);
+const PERIOD_DEFAULT_COUNT: Record<AdminRevenuePeriod, number> = {
+  day: 14,
+  week: 8,
+  month: 6,
+};
 
-  // Users
-  const [users, setUsers] = React.useState<AdminUserSummaryResponse[]>([]);
-  const [userSearch, setUserSearch] = React.useState("");
-  const [userPage, setUserPage] = React.useState(1);
-  const [userTotalPages, setUserTotalPages] = React.useState(1);
-  const [loadingUsers, setLoadingUsers] = React.useState(false);
+const PERIOD_UNIT_LABEL: Record<AdminRevenuePeriod, string> = {
+  day: "ngày",
+  week: "tuần",
+  month: "tháng",
+};
 
-  const [createUserOpen, setCreateUserOpen] = React.useState(false);
-  const [newUserEmail, setNewUserEmail] = React.useState("");
-  const [newUserName, setNewUserName] = React.useState("");
-  const [newUserPassword, setNewUserPassword] = React.useState("");
-  const [newUserRole, setNewUserRole] = React.useState<UserRole>("User");
-  const [savingUser, setSavingUser] = React.useState(false);
-
-  // Packages
-  const [packages, setPackages] = React.useState<CreditPackageResponse[]>([]);
-  const [loadingPackages, setLoadingPackages] = React.useState(false);
-  const [pkgModalOpen, setPkgModalOpen] = React.useState(false);
-  const [editingPkg, setEditingPkg] = React.useState<CreditPackageResponse | null>(
-    null
-  );
-  const [pkgCode, setPkgCode] = React.useState("");
-  const [pkgName, setPkgName] = React.useState("");
-  const [pkgCredits, setPkgCredits] = React.useState("20");
-  const [pkgAmount, setPkgAmount] = React.useState("29000");
-  const [pkgDesc, setPkgDesc] = React.useState("");
-  const [pkgOrder, setPkgOrder] = React.useState("1");
-  const [pkgActive, setPkgActive] = React.useState(true);
-  const [savingPkg, setSavingPkg] = React.useState(false);
-
-  // Orders
-  const [orders, setOrders] = React.useState<AdminPaymentOrderResponse[]>([]);
-  const [orderSearch, setOrderSearch] = React.useState("");
-  const [orderStatusFilter, setOrderStatusFilter] = React.useState<
-    PaymentOrderStatus | ""
-  >("");
-  const [orderPage, setOrderPage] = React.useState(1);
-  const [orderTotalPages, setOrderTotalPages] = React.useState(1);
-  const [loadingOrders, setLoadingOrders] = React.useState(false);
-
-  // Moderation
-  const [reportedDecks, setReportedDecks] = React.useState<
-    ReportedDeckSummaryResponse[]
-  >([]);
-  const [reportStatus, setReportStatus] =
-    React.useState<DeckReportStatus>("Pending");
-  const [reportPage, setReportPage] = React.useState(1);
-  const [reportTotalPages, setReportTotalPages] = React.useState(1);
-  const [loadingReports, setLoadingReports] = React.useState(false);
-
-  const [selectedReportDeck, setSelectedReportDeck] =
-    React.useState<ReportedDeckSummaryResponse | null>(null);
-  const [reportItems, setReportItems] = React.useState<DeckReportItemResponse[]>([]);
-  const [loadingReportItems, setLoadingReportItems] = React.useState(false);
-  const [resolving, setResolving] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!authLoading && (!isAuthenticated || !isAdmin)) {
-      router.replace(isAuthenticated ? "/your-quiz" : "/login");
-    }
-  }, [authLoading, isAdmin, isAuthenticated, router]);
-
-  const loadSummary = React.useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingSummary(true);
-    try {
-      const res = await adminService.getDashboard();
-      setSummary(res.data);
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Không thể tải thống kê Admin."
-      );
-    } finally {
-      setLoadingSummary(false);
-    }
-  }, [isAdmin]);
-
-  const loadUsers = React.useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingUsers(true);
-    try {
-      const res = await adminService.getUsers({
-        search: userSearch.trim() || undefined,
-        page: userPage,
-        pageSize: 10,
-      });
-      setUsers(res.data.items);
-      setUserTotalPages(res.data.totalPages);
-    } catch {
-      // handled via toast when triggered interactively
-    } finally {
-      setLoadingUsers(false);
-    }
-  }, [isAdmin, userPage, userSearch]);
-
-  const loadPackages = React.useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingPackages(true);
-    try {
-      const res = await adminService.getAllPackages();
-      setPackages(res.data);
-    } finally {
-      setLoadingPackages(false);
-    }
-  }, [isAdmin]);
-
-  const loadOrders = React.useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingOrders(true);
-    try {
-      const res = await adminService.getAllOrders({
-        search: orderSearch.trim() || undefined,
-        status: orderStatusFilter || undefined,
-        page: orderPage,
-        pageSize: 10,
-      });
-      setOrders(res.data.items);
-      setOrderTotalPages(res.data.totalPages);
-    } finally {
-      setLoadingOrders(false);
-    }
-  }, [isAdmin, orderPage, orderSearch, orderStatusFilter]);
-
-  const loadReports = React.useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingReports(true);
-    try {
-      const res = await adminService.getReportedDecks({
-        status: reportStatus,
-        page: reportPage,
-        pageSize: 10,
-      });
-      setReportedDecks(res.data.items);
-      setReportTotalPages(res.data.totalPages);
-    } finally {
-      setLoadingReports(false);
-    }
-  }, [isAdmin, reportPage, reportStatus]);
-
-  React.useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    adminService
-      .getDashboard()
-      .then((res) => {
-        if (active) setSummary(res.data);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingSummary(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
-
-  React.useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    adminService
-      .getUsers({
-        search: userSearch.trim() || undefined,
-        page: userPage,
-        pageSize: 10,
-      })
-      .then((res) => {
-        if (!active) return;
-        setUsers(res.data.items);
-        setUserTotalPages(res.data.totalPages);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingUsers(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin, userPage, userSearch]);
-
-  React.useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    adminService
-      .getAllPackages()
-      .then((res) => {
-        if (active) setPackages(res.data);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingPackages(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
-
-  React.useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    adminService
-      .getAllOrders({
-        search: orderSearch.trim() || undefined,
-        status: orderStatusFilter || undefined,
-        page: orderPage,
-        pageSize: 10,
-      })
-      .then((res) => {
-        if (!active) return;
-        setOrders(res.data.items);
-        setOrderTotalPages(res.data.totalPages);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingOrders(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin, orderPage, orderSearch, orderStatusFilter]);
-
-  React.useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    adminService
-      .getReportedDecks({
-        status: reportStatus,
-        page: reportPage,
-        pageSize: 10,
-      })
-      .then((res) => {
-        if (!active) return;
-        setReportedDecks(res.data.items);
-        setReportTotalPages(res.data.totalPages);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingReports(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin, reportPage, reportStatus]);
-
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingUser(true);
-    try {
-      const res = await adminService.createUser({
-        email: newUserEmail.trim(),
-        displayName: newUserName.trim(),
-        password: newUserPassword,
-        role: newUserRole,
-      });
-      toast.success(res.message);
-      setCreateUserOpen(false);
-      setNewUserEmail("");
-      setNewUserName("");
-      setNewUserPassword("");
-      await Promise.all([loadUsers(), loadSummary()]);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể tạo tài khoản.");
-    } finally {
-      setSavingUser(false);
-    }
-  };
-
-  const handleToggleUserStatus = async (u: AdminUserSummaryResponse) => {
-    const nextStatus: UserStatus = u.status === "Active" ? "Locked" : "Active";
-    try {
-      const res = await adminService.updateUserStatus(u.id, nextStatus);
-      toast.success(res.message);
-      await loadUsers();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể đổi trạng thái.");
-    }
-  };
-
-  const handleSoftDeleteUser = async (u: AdminUserSummaryResponse) => {
-    if (!window.confirm(`Xóa mềm tài khoản ${u.email}?`)) return;
-    try {
-      const res = await adminService.softDeleteUser(u.id);
-      toast.success(res.message);
-      await Promise.all([loadUsers(), loadSummary()]);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể xóa tài khoản.");
-    }
-  };
-
-  const openPackageModal = (pkg: CreditPackageResponse | null) => {
-    setEditingPkg(pkg);
-    if (pkg) {
-      setPkgCode(pkg.code);
-      setPkgName(pkg.name);
-      setPkgCredits(String(pkg.credits));
-      setPkgAmount(String(pkg.amountVnd));
-      setPkgDesc(pkg.description ?? "");
-      setPkgOrder(String(pkg.displayOrder));
-      setPkgActive(pkg.isActive);
-    } else {
-      setPkgCode("");
-      setPkgName("");
-      setPkgCredits("20");
-      setPkgAmount("29000");
-      setPkgDesc("");
-      setPkgOrder(String(packages.length + 1));
-      setPkgActive(true);
-    }
-    setPkgModalOpen(true);
-  };
-
-  const handleSavePackage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const creditsNum = Number.parseInt(pkgCredits, 10);
-    const amountNum = Number.parseInt(pkgAmount, 10);
-    const orderNum = Number.parseInt(pkgOrder || "0", 10);
-    if (!Number.isFinite(creditsNum) || creditsNum < 1) {
-      toast.error("Số Credit phải lớn hơn hoặc bằng 1.");
-      return;
-    }
-    if (!Number.isFinite(amountNum) || amountNum < 1000) {
-      toast.error("Giá tiền phải từ 1,000 VND trở lên.");
-      return;
-    }
-
-    setSavingPkg(true);
-    const payload = {
-      code: pkgCode.trim(),
-      name: pkgName.trim(),
-      credits: creditsNum,
-      amountVnd: amountNum,
-      description: pkgDesc.trim() || null,
-      displayOrder: Number.isFinite(orderNum) ? orderNum : 0,
-      isActive: pkgActive,
-    };
-    try {
-      const res = editingPkg
-        ? await adminService.updatePackage(editingPkg.id, payload)
-        : await adminService.createPackage(payload);
-      toast.success(res.message);
-      setPkgModalOpen(false);
-      await loadPackages();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể lưu gói Credit.");
-    } finally {
-      setSavingPkg(false);
-    }
-  };
-
-  const handleTogglePackageStatus = async (pkg: CreditPackageResponse) => {
-    try {
-      const res = await adminService.updatePackageStatus(pkg.id, !pkg.isActive);
-      toast.success(res.message);
-      await loadPackages();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể đổi trạng thái gói.");
-    }
-  };
-
-  const handleConfirmOrder = async (orderCode: string) => {
-    if (!window.confirm(`Xác nhận đã nhận tiền và cộng Credit cho đơn ${orderCode}?`)) {
-      return;
-    }
-    try {
-      const res = await adminService.confirmOrderManually(orderCode);
-      toast.success(res.message);
-      await Promise.all([loadOrders(), loadSummary()]);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể xác nhận đơn hàng.");
-    }
-  };
-
-  const openReportDetail = async (item: ReportedDeckSummaryResponse) => {
-    setSelectedReportDeck(item);
-    setLoadingReportItems(true);
-    try {
-      const res = await adminService.getDeckReports(item.deckId);
-      setReportItems(res.data);
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Không thể tải chi tiết báo cáo."
-      );
-    } finally {
-      setLoadingReportItems(false);
-    }
-  };
-
-  const handleResolveReports = async (action: ModerationAction) => {
-    if (!selectedReportDeck) return;
-    setResolving(true);
-    try {
-      const res = await adminService.resolveDeckReports(
-        selectedReportDeck.deckId,
-        action
-      );
-      toast.success(res.message);
-      setSelectedReportDeck(null);
-      await Promise.all([loadReports(), loadSummary()]);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không thể xử lý báo cáo.");
-    } finally {
-      setResolving(false);
-    }
-  };
-
-  if (authLoading || !isAdmin) {
-    return (
-      <PageShell variant="workspace">
-        <div className="space-y-5">
-          <Skeleton className="h-10 w-64" />
-          <div className="grid gap-4 sm:grid-cols-4">
-            {[1, 2, 3, 4].map((n) => (
-              <Skeleton key={n} className="h-28 rounded-2xl" />
-            ))}
-          </div>
-        </div>
-      </PageShell>
-    );
+function formatCompactVnd(value: number): string {
+  if (value <= 0) return "0 đ";
+  if (value >= 1_000_000_000) {
+    return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} tỷ`;
   }
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")} tr`;
+  }
+  if (value >= 1_000) {
+    return `${Math.round(value / 1_000)}k`;
+  }
+  return `${value} đ`;
+}
+
+function formatPointTooltipTitle(
+  point: RevenuePointResponse,
+  period: AdminRevenuePeriod
+): string {
+  if (period === "day") {
+    return `Ngày ${formatDate(point.periodStartDate)}`;
+  }
+  if (period === "week") {
+    return `Tuần ${formatDate(point.periodStartDate)} – ${formatDate(
+      point.periodEndDate
+    )}`;
+  }
+  return `Tháng ${point.label}`;
+}
+
+function computeNiceMax(rawMax: number): number {
+  if (rawMax <= 0) return 20_000;
+  const target = rawMax * 1.15;
+  const roughStep = target / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const normalized = roughStep / magnitude;
+
+  let niceNormalized: number;
+  if (normalized <= 1) niceNormalized = 1;
+  else if (normalized <= 1.5) niceNormalized = 1.5;
+  else if (normalized <= 2) niceNormalized = 2;
+  else if (normalized <= 2.5) niceNormalized = 2.5;
+  else if (normalized <= 5) niceNormalized = 5;
+  else niceNormalized = 10;
+
+  return Math.round(niceNormalized * magnitude * 4);
+}
+
+function getShortXAxisLabel(
+  point: RevenuePointResponse,
+  period: AdminRevenuePeriod
+): string {
+  if (period === "week") {
+    return point.label.replace(" - ", "–");
+  }
+  return point.label;
+}
+
+export default function AdminOverviewPage() {
+  const [summary, setSummary] =
+    React.useState<AdminDashboardSummaryResponse | null>(null);
+  const [orders, setOrders] = React.useState<AdminPaymentOrderResponse[]>([]);
+  const [revenueReport, setRevenueReport] =
+    React.useState<AdminRevenueReportResponse | null>(null);
+
+  const [loading, setLoading] = React.useState(true);
+  const [loadingChart, setLoadingChart] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const [period, setPeriod] = React.useState<AdminRevenuePeriod>("day");
+  const [count, setCount] = React.useState<number>(14);
+  const [hoveredIdx, setHoveredIdx] = React.useState<number | null>(null);
+
+  // Initial load for summary + recent orders
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([
+      adminService.getDashboard(),
+      adminService.getAllOrders({ page: 1, pageSize: 50 }),
+    ])
+      .then(([summaryRes, ordersRes]) => {
+        if (!active) return;
+        setSummary(summaryRes.data);
+        setOrders(ordersRes.data.items);
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(
+          err instanceof ApiError
+            ? err.message
+            : "Không thể tải dữ liệu tổng quan quản trị."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load BE revenue report whenever period or count changes
+  React.useEffect(() => {
+    let active = true;
+    adminService
+      .getRevenueReport({ period, count })
+      .then((res) => {
+        if (!active) return;
+        setRevenueReport(res.data);
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(
+          err instanceof ApiError
+            ? err.message
+            : "Không thể tải biểu đồ doanh thu."
+        );
+      })
+      .finally(() => {
+        if (active) setLoadingChart(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [period, count]);
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const [summaryRes, ordersRes, revenueRes] = await Promise.all([
+        adminService.getDashboard(),
+        adminService.getAllOrders({ page: 1, pageSize: 50 }),
+        adminService.getRevenueReport({ period, count }),
+      ]);
+      setSummary(summaryRes.data);
+      setOrders(ordersRes.data.items);
+      setRevenueReport(revenueRes.data);
+      toast.success("Đã cập nhật số liệu hệ thống.");
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : "Không thể làm mới dữ liệu quản trị."
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleSelectPeriod = (nextPeriod: AdminRevenuePeriod) => {
+    if (nextPeriod === period) return;
+    setLoadingChart(true);
+    setHoveredIdx(null);
+    setPeriod(nextPeriod);
+    setCount(PERIOD_DEFAULT_COUNT[nextPeriod]);
+  };
+
+  const handleSelectCount = (nextCount: number) => {
+    if (nextCount === count) return;
+    setLoadingChart(true);
+    setHoveredIdx(null);
+    setCount(nextCount);
+  };
+
+  const points = revenueReport?.points ?? [];
+  const avgOrderInPeriod =
+    revenueReport && revenueReport.totalPaidOrders > 0
+      ? Math.round(
+          revenueReport.totalRevenueVnd / revenueReport.totalPaidOrders
+        )
+      : 0;
+
+  const orderStatusCounts = React.useMemo(() => {
+    let paid = 0;
+    let pending = 0;
+    let expired = 0;
+    for (const o of orders) {
+      if (o.status === "Paid") paid++;
+      else if (o.status === "Pending") pending++;
+      else expired++;
+    }
+    return { paid, pending, expired, total: orders.length };
+  }, [orders]);
+
+  // Chart SVG dimensions — show EVERY single date/week/month label cleanly
+  const rotateXLabels =
+    (period === "day" && points.length > 14) ||
+    (period === "week" && points.length > 6);
+  const chartW = 760;
+  const chartH = rotateXLabels ? 296 : 268;
+  const padL = 62;
+  const padR = 18;
+  const padT = 26;
+  const padB = rotateXLabels ? 62 : 38;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+
+  const rawMax = Math.max(...points.map((p) => p.revenueVnd), 0);
+  const niceMax = computeNiceMax(rawMax);
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
+    ratio,
+    value: Math.round(niceMax * ratio),
+    y: padT + plotH - ratio * plotH,
+  }));
+
+  const stepW = plotW / Math.max(points.length, 1);
+  const barW = Math.max(
+    10,
+    Math.min(
+      points.length <= 8 ? 38 : points.length <= 14 ? 24 : 13,
+      stepW * 0.62
+    )
+  );
+
+  const activePoint =
+    hoveredIdx !== null && points[hoveredIdx] ? points[hoveredIdx] : null;
+
+  // Donut chart geometry
+  const donutRadius = 54;
+  const donutCircumference = 2 * Math.PI * donutRadius;
+  const donutTotal = Math.max(orderStatusCounts.total, 1);
+  const paidLen = (orderStatusCounts.paid / donutTotal) * donutCircumference;
+  const pendingLen =
+    (orderStatusCounts.pending / donutTotal) * donutCircumference;
+  const expiredLen =
+    (orderStatusCounts.expired / donutTotal) * donutCircumference;
+
+  const publicDeckRatio = summary
+    ? Math.round(
+        (summary.publicDecks / Math.max(summary.totalDecks, 1)) * 100
+      )
+    : 0;
+  const activeUserRatio = summary
+    ? Math.round(
+        (summary.activeUsers / Math.max(summary.totalUsers, 1)) * 100
+      )
+    : 0;
 
   return (
-    <PageShell variant="workspace">
-      <div className="space-y-6">
-        <section className="relative overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-ai-surface/70 p-6 sm:p-8 shadow-sm">
-          <div
-            aria-hidden="true"
-            className="studio-dot-grid pointer-events-none absolute inset-0 opacity-50"
-          />
-          <div className="relative flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <Badge variant="ai">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Admin Dashboard</span>
-              </Badge>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Bảng điều khiển quản trị
-              </h1>
-              <p className="text-[15px] text-muted-foreground">
-                Theo dõi số liệu hệ thống, quản lý người dùng, gói Credit, đơn
-                VNPay và kiểm duyệt cộng đồng.
-              </p>
-            </div>
-            <Button variant="outline" onClick={loadSummary}>
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              <span>Làm mới số liệu</span>
-            </Button>
-          </div>
-        </section>
-
-        <Tabs defaultValue="overview">
-          <TabsList className="flex w-full flex-wrap h-auto justify-start">
-            <TabsTrigger value="overview">
-              <BarChart3 className="h-4 w-4" aria-hidden="true" />
-              <span>Tổng quan</span>
-            </TabsTrigger>
-            <TabsTrigger value="users">
-              <Users className="h-4 w-4" aria-hidden="true" />
-              <span>Người dùng</span>
-            </TabsTrigger>
-            <TabsTrigger value="packages">
-              <Coins className="h-4 w-4" aria-hidden="true" />
-              <span>Gói Credit</span>
-            </TabsTrigger>
-            <TabsTrigger value="orders">
-              <CreditCard className="h-4 w-4" aria-hidden="true" />
-              <span>Đơn thanh toán</span>
-            </TabsTrigger>
-            <TabsTrigger value="moderation">
-              <Flag className="h-4 w-4" aria-hidden="true" />
-              <span>
-                Kiểm duyệt
-                {summary && summary.pendingReports > 0
-                  ? ` (${summary.pendingReports})`
-                  : ""}
-              </span>
-            </TabsTrigger>
-          </TabsList>
-
-          {/* TAB 1: Overview */}
-          <TabsContent value="overview">
-            {loadingSummary || !summary ? (
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                {[1, 2, 3, 4].map((n) => (
-                  <Skeleton key={n} className="h-36 rounded-2xl" />
-                ))}
-              </div>
-            ) : (
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                <Card className="overflow-hidden">
-                  <span
-                    aria-hidden="true"
-                    className="block h-1 w-full bg-gradient-to-r from-primary to-ai"
-                  />
-                  <CardContent className="p-6 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-muted-foreground">
-                        Tổng người dùng
-                      </p>
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                        <Users className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                    </div>
-                    <p className="text-3xl font-bold font-mono tabular-nums">
-                      {summary.totalUsers}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Hoạt động: {summary.activeUsers} · Hôm nay: +
-                      {summary.newUsersToday}
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden">
-                  <span
-                    aria-hidden="true"
-                    className="block h-1 w-full bg-gradient-to-r from-info to-primary"
-                  />
-                  <CardContent className="p-6 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-muted-foreground">
-                        Bộ đề &amp; Câu hỏi
-                      </p>
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-info-surface text-info-surface-foreground">
-                        <BookOpen className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                    </div>
-                    <p className="text-3xl font-bold font-mono tabular-nums">
-                      {summary.totalDecks}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Công khai: {summary.publicDecks} · {summary.totalQuestions}{" "}
-                      câu hỏi
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden">
-                  <span
-                    aria-hidden="true"
-                    className="block h-1 w-full bg-gradient-to-r from-success to-info"
-                  />
-                  <CardContent className="p-6 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-muted-foreground">
-                        Tổng doanh thu
-                      </p>
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-success-surface text-success-surface-foreground">
-                        <Coins className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                    </div>
-                    <p className="text-3xl font-bold font-mono tabular-nums text-success">
-                      {formatVnd(summary.totalRevenueVnd)}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Hôm nay: {formatVnd(summary.revenueTodayVnd)}
-                    </p>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden">
-                  <span
-                    aria-hidden="true"
-                    className="block h-1 w-full bg-gradient-to-r from-warning to-destructive"
-                  />
-                  <CardContent className="p-6 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-muted-foreground">
-                        Đơn hàng &amp; Báo cáo
-                      </p>
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-warning-surface text-warning-surface-foreground">
-                        <Flag className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                    </div>
-                    <p className="text-3xl font-bold font-mono tabular-nums">
-                      {summary.totalPaidOrders} đơn
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {summary.totalCreditsSold} Credit bán ·{" "}
-                      <span
-                        className={
-                          summary.pendingReports > 0
-                            ? "font-semibold text-destructive"
-                            : ""
-                        }
-                      >
-                        {summary.pendingReports} báo cáo chờ
-                      </span>
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
+    <div className="space-y-6">
+      {/* Executive Header Strip */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-border/80 bg-card/90 p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="ai" className="gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Bảng điều hành hệ thống
+            </Badge>
+            {summary && summary.pendingReports > 0 && (
+              <Link
+                href="/dashboard/moderation"
+                className="inline-flex items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive-surface px-2.5 py-0.5 text-xs font-semibold text-destructive-surface-foreground transition-colors hover:bg-destructive/15"
+              >
+                <Flag className="h-3 w-3" aria-hidden="true" />
+                {summary.pendingReports} báo cáo cần duyệt
+              </Link>
             )}
-          </TabsContent>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            Tổng quan &amp; Doanh thu
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Theo dõi dòng tiền VNPay theo ngày/tuần/tháng, tăng trưởng người
+            dùng và kiểm duyệt cộng đồng.
+          </p>
+        </div>
 
-          {/* TAB 2: Users */}
-          <TabsContent value="users" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative w-full sm:max-w-sm">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  value={userSearch}
-                  onChange={(e) => {
-                    setUserSearch(e.target.value);
-                    setUserPage(1);
-                  }}
-                  placeholder="Tìm theo email hoặc tên..."
-                  className="pl-9"
-                />
-              </div>
-              <Button size="sm" onClick={() => setCreateUserOpen(true)}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Tạo người dùng</span>
-              </Button>
-            </div>
-
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                {loadingUsers ? (
-                  <div className="p-5 space-y-3">
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-10 w-full" />
-                  </div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">Người dùng</th>
-                        <th className="px-4 py-3 font-medium">Vai trò</th>
-                        <th className="px-4 py-3 font-medium">Trạng thái</th>
-                        <th className="px-4 py-3 font-medium">Credit / Deck</th>
-                        <th className="px-4 py-3 font-medium">Ngày tạo</th>
-                        <th className="px-4 py-3 font-medium text-right">
-                          Thao tác
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {users.map((u) => (
-                        <tr key={u.id} className="hover:bg-secondary/30">
-                          <td className="px-4 py-3">
-                            <p className="font-medium">{u.displayName}</p>
-                            <p className="text-xs text-muted-foreground">{u.email}</p>
-                          </td>
-                          <td className="px-4 py-3">
-                            <Badge variant={u.role === "Admin" ? "ai" : "secondary"}>
-                              {u.role}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3">
-                            <Badge
-                              variant={
-                                u.status === "Active"
-                                  ? "success"
-                                  : u.status === "Locked"
-                                    ? "warning"
-                                    : "destructive"
-                              }
-                            >
-                              {getUserStatusLabel(u.status)}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3 font-mono text-xs tabular-nums">
-                            {u.paidCredits} cr · {u.deckCount} deck
-                          </td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground">
-                            {formatDate(u.createdAt)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-1">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                onClick={() => handleToggleUserStatus(u)}
-                                aria-label={
-                                  u.status === "Active"
-                                    ? "Khóa tài khoản"
-                                    : "Mở khóa tài khoản"
-                                }
-                                title={
-                                  u.status === "Active" ? "Khóa" : "Mở khóa"
-                                }
-                              >
-                                {u.status === "Active" ? (
-                                  <Lock className="h-4 w-4" aria-hidden="true" />
-                                ) : (
-                                  <Unlock className="h-4 w-4" aria-hidden="true" />
-                                )}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-destructive hover:bg-destructive-surface hover:text-destructive"
-                                onClick={() => handleSoftDeleteUser(u)}
-                                aria-label="Xóa mềm tài khoản"
-                                title="Xóa mềm"
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </CardContent>
-            </Card>
-            <Pagination
-              page={userPage}
-              totalPages={userTotalPages}
-              onPageChange={setUserPage}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/dashboard/orders">
+              <CreditCard className="h-4 w-4" aria-hidden="true" />
+              Đơn thanh toán
+            </Link>
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={handleManualRefresh}
+            disabled={refreshing}
+          >
+            <RefreshCw
+              className={cn("h-4 w-4", refreshing && "animate-spin")}
+              aria-hidden="true"
             />
-          </TabsContent>
-
-          {/* TAB 3: Packages */}
-          <TabsContent value="packages" className="space-y-4">
-            <div className="flex justify-end">
-              <Button size="sm" onClick={() => openPackageModal(null)}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Tạo gói Credit mới</span>
-              </Button>
-            </div>
-
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                {loadingPackages ? (
-                  <div className="p-5 space-y-3">
-                    <Skeleton className="h-10 w-full" />
-                  </div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">Mã / Tên gói</th>
-                        <th className="px-4 py-3 font-medium">Credit</th>
-                        <th className="px-4 py-3 font-medium">Giá bán</th>
-                        <th className="px-4 py-3 font-medium">Trạng thái</th>
-                        <th className="px-4 py-3 font-medium text-right">
-                          Thao tác
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {packages.map((pkg) => (
-                        <tr key={pkg.id} className="hover:bg-secondary/30">
-                          <td className="px-4 py-3">
-                            <p className="font-medium">
-                              <span className="mr-2 font-mono text-xs text-primary">
-                                [{pkg.code}]
-                              </span>
-                              {pkg.name}
-                            </p>
-                            {pkg.description && (
-                              <p className="text-xs text-muted-foreground">
-                                {pkg.description}
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 font-mono tabular-nums">
-                            {pkg.credits}
-                          </td>
-                          <td className="px-4 py-3 font-mono tabular-nums font-medium">
-                            {formatVnd(pkg.amountVnd)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Switch
-                              checked={pkg.isActive}
-                              onCheckedChange={() =>
-                                handleTogglePackageStatus(pkg)
-                              }
-                              aria-label={`Bật/tắt gói ${pkg.name}`}
-                            />
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              onClick={() => openPackageModal(pkg)}
-                              aria-label="Sửa gói Credit"
-                            >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* TAB 4: Orders */}
-          <TabsContent value="orders" className="space-y-4">
-            <div className="flex flex-wrap gap-3">
-              <Input
-                value={orderSearch}
-                onChange={(e) => {
-                  setOrderSearch(e.target.value);
-                  setOrderPage(1);
-                }}
-                placeholder="Tìm mã đơn hoặc email..."
-                className="sm:max-w-xs"
-              />
-              <Select
-                aria-label="Lọc trạng thái đơn"
-                value={orderStatusFilter}
-                onChange={(e) => {
-                  setOrderStatusFilter(
-                    e.target.value as PaymentOrderStatus | ""
-                  );
-                  setOrderPage(1);
-                }}
-                className="sm:w-44"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="Pending">Chờ thanh toán</option>
-                <option value="Paid">Đã thanh toán</option>
-                <option value="Expired">Hết hạn</option>
-              </Select>
-            </div>
-
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                {loadingOrders ? (
-                  <div className="p-5 space-y-3">
-                    <Skeleton className="h-10 w-full" />
-                  </div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">Mã đơn</th>
-                        <th className="px-4 py-3 font-medium">Người mua</th>
-                        <th className="px-4 py-3 font-medium">Số tiền / Credit</th>
-                        <th className="px-4 py-3 font-medium">Trạng thái</th>
-                        <th className="px-4 py-3 font-medium">Thời gian</th>
-                        <th className="px-4 py-3 font-medium text-right">
-                          Đối soát
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {orders.map((o) => (
-                        <tr key={o.id} className="hover:bg-secondary/30">
-                          <td className="px-4 py-3 font-mono text-xs font-semibold">
-                            {o.orderCode}
-                          </td>
-                          <td className="px-4 py-3">
-                            <p className="font-medium">{o.userDisplayName}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {o.userEmail}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3 font-mono tabular-nums">
-                            {formatVnd(o.amountVnd)} (+{o.creditsAdded})
-                          </td>
-                          <td className="px-4 py-3">
-                            <Badge
-                              variant={
-                                o.status === "Paid"
-                                  ? "success"
-                                  : o.status === "Pending"
-                                    ? "warning"
-                                    : "secondary"
-                              }
-                            >
-                              {getOrderStatusLabel(o.status)}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground">
-                            {formatDateTime(o.paidAt ?? o.createdAt)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            {o.status === "Pending" ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleConfirmOrder(o.orderCode)}
-                              >
-                                <CheckCircle2
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                />
-                                <span>Xác nhận</span>
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">
-                                —
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </CardContent>
-            </Card>
-            <Pagination
-              page={orderPage}
-              totalPages={orderTotalPages}
-              onPageChange={setOrderPage}
-            />
-          </TabsContent>
-
-          {/* TAB 5: Moderation */}
-          <TabsContent value="moderation" className="space-y-4">
-            <div className="flex items-center gap-3">
-              <Select
-                aria-label="Lọc trạng thái báo cáo"
-                value={reportStatus}
-                onChange={(e) => {
-                  setReportStatus(e.target.value as DeckReportStatus);
-                  setReportPage(1);
-                }}
-                className="w-48"
-              >
-                <option value="Pending">Chờ xử lý</option>
-                <option value="Resolved">Đã xử lý</option>
-                <option value="Dismissed">Đã bỏ qua</option>
-              </Select>
-            </div>
-
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                {loadingReports ? (
-                  <div className="p-5 space-y-3">
-                    <Skeleton className="h-10 w-full" />
-                  </div>
-                ) : reportedDecks.length === 0 ? (
-                  <div className="py-10 text-center text-sm text-muted-foreground">
-                    Không có bộ đề nào trong trạng thái{" "}
-                    {getReportStatusLabel(reportStatus)}.
-                  </div>
-                ) : (
-                  <table className="w-full text-sm">
-                    <thead className="border-b border-border bg-muted/50 text-left text-xs text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-3 font-medium">Bộ đề</th>
-                        <th className="px-4 py-3 font-medium">Chủ sở hữu</th>
-                        <th className="px-4 py-3 font-medium">Số báo cáo</th>
-                        <th className="px-4 py-3 font-medium">Gần nhất</th>
-                        <th className="px-4 py-3 font-medium text-right">
-                          Kiểm duyệt
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {reportedDecks.map((item) => (
-                        <tr key={item.deckId} className="hover:bg-secondary/30">
-                          <td className="px-4 py-3">
-                            <p className="font-medium">{item.deckTitle}</p>
-                            <Link
-                              href={`/share/${item.shareSlug}`}
-                              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                            >
-                              <BookOpen className="h-3 w-3" aria-hidden="true" />
-                              <span>Xem bộ đề</span>
-                            </Link>
-                          </td>
-                          <td className="px-4 py-3">
-                            <p className="font-medium">{item.ownerDisplayName}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {item.ownerEmail}
-                            </p>
-                          </td>
-                          <td className="px-4 py-3">
-                            <Badge variant="destructive" className="font-mono">
-                              {item.reportCount} báo cáo
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground">
-                            {formatDateTime(item.latestReportedAt)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openReportDetail(item)}
-                            >
-                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Chi tiết &amp; Xử lý</span>
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </CardContent>
-            </Card>
-            <Pagination
-              page={reportPage}
-              totalPages={reportTotalPages}
-              onPageChange={setReportPage}
-            />
-          </TabsContent>
-        </Tabs>
+            Làm mới số liệu
+          </Button>
+        </div>
       </div>
 
-      {/* Create User Modal */}
-      <Dialog open={createUserOpen} onOpenChange={setCreateUserOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Tạo tài khoản mới</DialogTitle>
-            <DialogDescription>
-              Tạo tài khoản người dùng hoặc quản trị viên mới trong hệ thống.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleCreateUser} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="adm-name">Tên hiển thị</Label>
-              <Input
-                id="adm-name"
-                value={newUserName}
-                onChange={(e) => setNewUserName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adm-email">Email</Label>
-              <Input
-                id="adm-email"
-                type="email"
-                value={newUserEmail}
-                onChange={(e) => setNewUserEmail(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adm-pwd">Mật khẩu</Label>
-              <Input
-                id="adm-pwd"
-                type="password"
-                value={newUserPassword}
-                onChange={(e) => setNewUserPassword(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="adm-role">Vai trò</Label>
-              <Select
-                id="adm-role"
-                value={newUserRole}
-                onChange={(e) => setNewUserRole(e.target.value as UserRole)}
-              >
-                <option value="User">User</option>
-                <option value="Admin">Admin</option>
-              </Select>
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateUserOpen(false)}
-              >
-                Hủy
-              </Button>
-              <Button type="submit" disabled={savingUser}>
-                {savingUser && (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                )}
-                <span>Tạo tài khoản</span>
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {/* 4 KPI Cards */}
+      {loading || !summary ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-[138px] rounded-2xl" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {/* Revenue */}
+          <Card className="relative overflow-hidden border-border/80 bg-card/95">
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500"
+            />
+            <CardContent className="p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Tổng doanh thu
+                </p>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-success-surface text-success-surface-foreground">
+                  <Wallet className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="font-mono text-2xl font-bold tracking-tight text-success-surface-foreground tabular-nums sm:text-[26px]">
+                {formatVnd(summary.totalRevenueVnd)}
+              </p>
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Hôm nay: +{formatVnd(summary.revenueTodayVnd)}</span>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  Tháng: {formatCompactVnd(summary.revenueThisMonthVnd)}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
 
-      {/* Upsert Credit Package Modal */}
-      <Dialog open={pkgModalOpen} onOpenChange={setPkgModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingPkg ? "Chỉnh sửa gói Credit" : "Tạo gói Credit mới"}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSavePackage} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="pkg-code">Mã gói</Label>
-                <Input
-                  id="pkg-code"
-                  value={pkgCode}
-                  onChange={(e) => setPkgCode(e.target.value)}
-                  placeholder="PRO_50"
-                  required
-                />
+          {/* Paid Orders & Credits */}
+          <Card className="relative overflow-hidden border-border/80 bg-card/95">
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500"
+            />
+            <CardContent className="p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Đơn thành công
+                </p>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-warning-surface text-warning-surface-foreground">
+                  <Coins className="h-4 w-4" aria-hidden="true" />
+                </span>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="pkg-order">Thứ tự hiển thị</Label>
-                <Input
-                  id="pkg-order"
-                  type="text"
-                  inputMode="numeric"
-                  value={pkgOrder}
-                  onChange={(e) =>
-                    setPkgOrder(e.target.value.replace(/\D/g, ""))
-                  }
-                />
+              <p className="font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums sm:text-[26px]">
+                {summary.totalPaidOrders.toLocaleString("vi-VN")} đơn
+              </p>
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Tổng Credit đã bán</span>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {summary.totalCreditsSold.toLocaleString("vi-VN")} lượt
+                </span>
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pkg-name">Tên gói</Label>
-              <Input
-                id="pkg-name"
-                value={pkgName}
-                onChange={(e) => setPkgName(e.target.value)}
-                placeholder="Gói Ôn Thi 50 Lượt"
-                required
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="pkg-credits">Số Credit</Label>
-                <Input
-                  id="pkg-credits"
-                  type="text"
-                  inputMode="numeric"
-                  value={pkgCredits}
-                  onChange={(e) =>
-                    setPkgCredits(e.target.value.replace(/\D/g, ""))
-                  }
-                  required
-                />
+            </CardContent>
+          </Card>
+
+          {/* Users */}
+          <Card className="relative overflow-hidden border-border/80 bg-card/95">
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary to-ai"
+            />
+            <CardContent className="p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Tổng người dùng
+                </p>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Users className="h-4 w-4" aria-hidden="true" />
+                </span>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="pkg-amount">Giá (VND)</Label>
-                <Input
-                  id="pkg-amount"
-                  type="text"
-                  inputMode="numeric"
-                  value={pkgAmount}
-                  onChange={(e) =>
-                    setPkgAmount(e.target.value.replace(/\D/g, ""))
-                  }
-                  required
-                />
+              <p className="font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums sm:text-[26px]">
+                {summary.totalUsers.toLocaleString("vi-VN")}
+              </p>
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  Hoạt động: {summary.activeUsers} ({activeUserRatio}%)
+                </span>
+                <span className="font-mono font-semibold text-primary tabular-nums">
+                  +{summary.newUsersToday} hôm nay
+                </span>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Total Decks (without totalQuestions) */}
+          <Card className="relative overflow-hidden border-border/80 bg-card/95">
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500 to-indigo-500"
+            />
+            <CardContent className="p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Tổng bộ đề
+                </p>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-info-surface text-info-surface-foreground">
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums sm:text-[26px]">
+                {summary.totalDecks.toLocaleString("vi-VN")} bộ đề
+              </p>
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Bộ đề công khai</span>
+                <span className="font-mono font-semibold text-foreground tabular-nums">
+                  {summary.publicDecks.toLocaleString("vi-VN")}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Main Analytics Grid: Revenue Chart + Right Breakdown */}
+      <div className="grid gap-6 xl:grid-cols-12">
+        {/* Interactive Revenue Bar Chart (Powered by BE GET /api/admin/dashboard/revenue) */}
+        <Card className="xl:col-span-8 border-border/80 bg-card/95">
+          <CardHeader className="flex flex-col gap-4 pb-3 lg:flex-row lg:items-start lg:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <TrendingUp
+                  className="h-4 w-4 text-primary"
+                  aria-hidden="true"
+                />
+                <CardTitle className="text-lg">
+                  Biểu đồ doanh thu VNPay
+                </CardTitle>
+              </div>
+              <CardDescription>
+                {revenueReport
+                  ? `Số liệu từ ${formatDate(
+                      revenueReport.fromDate
+                    )} đến ${formatDate(revenueReport.toDate)} (múi giờ Việt Nam).`
+                  : "Thống kê doanh thu trực tiếp từ hệ thống theo ngày, tuần hoặc tháng."}
+              </CardDescription>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="pkg-desc">Mô tả</Label>
-              <Textarea
-                id="pkg-desc"
-                value={pkgDesc}
-                onChange={(e) => setPkgDesc(e.target.value)}
-                rows={2}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border p-3">
-              <Label htmlFor="pkg-active">Mở bán ngay</Label>
-              <Switch
-                id="pkg-active"
-                checked={pkgActive}
-                onCheckedChange={setPkgActive}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setPkgModalOpen(false)}
+
+            {/* Period + Count Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Period Tabs: Ngày / Tuần / Tháng */}
+              <div
+                role="group"
+                aria-label="Chọn chu kỳ biểu đồ doanh thu"
+                className="inline-flex rounded-xl border border-border bg-secondary/70 p-1"
               >
-                Hủy
-              </Button>
-              <Button type="submit" disabled={savingPkg}>
-                {savingPkg && (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                )}
-                <span>Lưu gói</span>
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+                {(
+                  [
+                    { key: "day", label: "Ngày" },
+                    { key: "week", label: "Tuần" },
+                    { key: "month", label: "Tháng" },
+                  ] as { key: AdminRevenuePeriod; label: string }[]
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => handleSelectPeriod(tab.key)}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-all",
+                      period === tab.key
+                        ? "bg-card text-primary shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
 
-      {/* Moderation Detail Modal */}
-      <Dialog
-        open={Boolean(selectedReportDeck)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedReportDeck(null);
-        }}
-      >
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-destructive" aria-hidden="true" />
-              <span>Kiểm duyệt: {selectedReportDeck?.deckTitle}</span>
-            </DialogTitle>
-            <DialogDescription>
-              Chủ sở hữu: {selectedReportDeck?.ownerDisplayName} (
-              {selectedReportDeck?.ownerEmail})
-            </DialogDescription>
-          </DialogHeader>
+              {/* Count Options */}
+              <div
+                role="group"
+                aria-label="Chọn số lượng mốc thời gian"
+                className="inline-flex rounded-xl border border-border bg-secondary/70 p-1"
+              >
+                {PERIOD_COUNT_OPTIONS[period].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => handleSelectCount(opt)}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all",
+                      count === opt
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {opt} {PERIOD_UNIT_LABEL[period]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </CardHeader>
 
-          <div className="space-y-3 max-h-72 overflow-y-auto">
-            {loadingReportItems ? (
-              <Skeleton className="h-20 w-full" />
-            ) : (
-              reportItems.map((r) => (
-                <div
-                  key={r.id}
-                  className="rounded-lg border border-border bg-secondary/40 p-3 text-sm space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="destructive">
-                      {getReportReasonLabel(r.reason)}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {r.reporterDisplayName} · {formatDateTime(r.createdAt)}
+          <CardContent className="space-y-5">
+            {/* Quick Today / Week / Month Strip from Summary */}
+            {summary && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="flex items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Hôm nay
+                  </span>
+                  <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                    {formatVnd(summary.revenueTodayVnd)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Tuần này
+                  </span>
+                  <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                    {formatVnd(summary.revenueThisWeekVnd)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border/70 bg-background/70 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Tháng này
+                  </span>
+                  <span className="font-mono text-sm font-bold text-primary tabular-nums">
+                    {formatVnd(summary.revenueThisMonthVnd)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Selected Range Totals */}
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-secondary/40 p-3.5 sm:grid-cols-4">
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  Doanh thu ({count} {PERIOD_UNIT_LABEL[period]})
+                </p>
+                <p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
+                  {formatVnd(revenueReport?.totalRevenueVnd ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Đơn thành công</p>
+                <p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
+                  {revenueReport?.totalPaidOrders ?? 0} đơn
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Credit đã bán</p>
+                <p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
+                  {revenueReport?.totalCreditsSold ?? 0} lượt
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">TB / đơn</p>
+                <p className="mt-0.5 font-mono text-base font-bold text-foreground tabular-nums">
+                  {formatVnd(avgOrderInPeriod)}
+                </p>
+              </div>
+            </div>
+
+            {/* Active / Hovered Readout Bar */}
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/70 px-3.5 py-2 text-xs">
+              {activePoint ? (
+                <>
+                  <span className="font-semibold text-foreground">
+                    {formatPointTooltipTitle(activePoint, period)}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
+                    <span className="font-bold text-primary">
+                      {formatVnd(activePoint.revenueVnd)}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {activePoint.paidOrderCount} đơn
+                    </span>
+                    <span className="text-muted-foreground">
+                      +{activePoint.creditsSold} Credit
                     </span>
                   </div>
-                  {r.details && (
-                    <p className="text-muted-foreground leading-relaxed">
-                      {r.details}
-                    </p>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
+                </>
+              ) : (
+                <>
+                  <span className="text-muted-foreground">
+                    Di chuột hoặc nhấn vào từng cột để xem chi tiết doanh thu,
+                    số đơn và Credit bán ra.
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 rounded-sm bg-primary"
+                    />
+                    Doanh thu VNPay (VND)
+                  </span>
+                </>
+              )}
+            </div>
 
-          <DialogFooter className="flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={resolving}
-              onClick={() => handleResolveReports("Dismiss")}
-            >
-              Bỏ qua báo cáo
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={resolving}
-              onClick={() => handleResolveReports("Unpublish")}
-            >
-              Ẩn khỏi Explore
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={resolving}
-              onClick={() => handleResolveReports("UnpublishAndLockOwner")}
-            >
-              Ẩn &amp; Khóa chủ sở hữu
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </PageShell>
+            {/* Responsive SVG Bar Chart */}
+            {loading || (loadingChart && !revenueReport) ? (
+              <Skeleton className="h-[264px] w-full rounded-xl" />
+            ) : (
+              <div
+                className={cn(
+                  "w-full overflow-x-auto transition-opacity",
+                  loadingChart && "opacity-60"
+                )}
+              >
+                <svg
+                  viewBox={`0 0 ${chartW} ${chartH}`}
+                  role="img"
+                  aria-label={`Biểu đồ cột doanh thu VNPay ${count} ${PERIOD_UNIT_LABEL[period]} gần nhất`}
+                  className={cn(
+                    "w-full min-w-[560px] select-none",
+                    rotateXLabels ? "h-[296px]" : "h-[268px]"
+                  )}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                >
+                  <defs>
+                    <linearGradient
+                      id="adminRevenueBarGrad"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor="var(--color-primary)"
+                        stopOpacity="0.95"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="var(--color-ai)"
+                        stopOpacity="0.55"
+                      />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Horizontal Y Gridlines & Labels */}
+                  {yTicks.map((tick) => (
+                    <g key={tick.ratio}>
+                      <line
+                        x1={padL}
+                        x2={chartW - padR}
+                        y1={tick.y}
+                        y2={tick.y}
+                        stroke="var(--color-border)"
+                        strokeDasharray={tick.ratio === 0 ? undefined : "4 4"}
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={padL - 10}
+                        y={tick.y + 4}
+                        textAnchor="end"
+                        fill="var(--color-muted-foreground)"
+                        fontSize={11}
+                        fontFamily="var(--font-mono)"
+                      >
+                        {formatCompactVnd(tick.value)}
+                      </text>
+                    </g>
+                  ))}
+
+                  {/* Bars & Interactive Hit Zones */}
+                  {points.map((pt, idx) => {
+                    const cx = padL + idx * stepW + stepW / 2;
+                    const hasRevenue = pt.revenueVnd > 0;
+                    const barHeight = hasRevenue
+                      ? Math.max(6, (pt.revenueVnd / niceMax) * plotH)
+                      : 2;
+                    const y = padT + plotH - barHeight;
+                    const isHovered = hoveredIdx === idx;
+                    const axisY = padT + plotH;
+                    const xLabel = getShortXAxisLabel(pt, period);
+
+                    return (
+                      <g
+                        key={`${pt.periodStartDate}-${pt.label}`}
+                        className="cursor-pointer outline-none"
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${formatPointTooltipTitle(
+                          pt,
+                          period
+                        )}: ${formatVnd(pt.revenueVnd)}, ${
+                          pt.paidOrderCount
+                        } đơn`}
+                        onMouseEnter={() => setHoveredIdx(idx)}
+                        onFocus={() => setHoveredIdx(idx)}
+                        onBlur={() => setHoveredIdx(null)}
+                      >
+                        {/* Column hover backdrop */}
+                        <rect
+                          x={padL + idx * stepW + 1}
+                          y={padT}
+                          width={Math.max(stepW - 2, 4)}
+                          height={plotH}
+                          rx={6}
+                          fill={
+                            isHovered ? "var(--color-primary)" : "transparent"
+                          }
+                          fillOpacity={isHovered ? 0.1 : 0}
+                        />
+
+                        {/* Revenue Bar */}
+                        <rect
+                          x={cx - barW / 2}
+                          y={y}
+                          width={barW}
+                          height={barHeight}
+                          rx={Math.min(6, barW / 2)}
+                          fill={
+                            hasRevenue
+                              ? "url(#adminRevenueBarGrad)"
+                              : "var(--color-border)"
+                          }
+                          fillOpacity={
+                            hasRevenue ? (isHovered ? 1 : 0.88) : 0.65
+                          }
+                        />
+
+                        {/* Value label above every non-zero bar (always visible so admin sees revenue immediately) */}
+                        {hasRevenue && (
+                          <text
+                            x={cx}
+                            y={Math.max(padT - 6, y - 7)}
+                            textAnchor="middle"
+                            fill={
+                              isHovered
+                                ? "var(--color-primary)"
+                                : "var(--color-foreground)"
+                            }
+                            fontSize={10.5}
+                            fontWeight={700}
+                            fontFamily="var(--font-mono)"
+                          >
+                            {formatCompactVnd(pt.revenueVnd)}
+                          </text>
+                        )}
+
+                        {/* Small X-axis tick mark for exact alignment */}
+                        <line
+                          x1={cx}
+                          x2={cx}
+                          y1={axisY}
+                          y2={axisY + 5}
+                          stroke={
+                            hasRevenue || isHovered
+                              ? "var(--color-primary)"
+                              : "var(--color-border)"
+                          }
+                          strokeWidth={hasRevenue || isHovered ? 1.5 : 1}
+                        />
+
+                        {/* X-Axis Label — ALWAYS rendered for every single bar */}
+                        {rotateXLabels ? (
+                          <text
+                            x={cx}
+                            y={axisY + 14}
+                            textAnchor="end"
+                            transform={`rotate(-45 ${cx} ${axisY + 14})`}
+                            fill={
+                              isHovered || hasRevenue
+                                ? "var(--color-primary)"
+                                : "var(--color-muted-foreground)"
+                            }
+                            fontWeight={isHovered || hasRevenue ? 700 : 500}
+                            fontSize={10}
+                            fontFamily="var(--font-mono)"
+                          >
+                            {xLabel}
+                          </text>
+                        ) : (
+                          <text
+                            x={cx}
+                            y={axisY + 20}
+                            textAnchor="middle"
+                            fill={
+                              isHovered || hasRevenue
+                                ? "var(--color-primary)"
+                                : "var(--color-muted-foreground)"
+                            }
+                            fontWeight={isHovered || hasRevenue ? 700 : 500}
+                            fontSize={period === "week" ? 10 : 11}
+                            fontFamily="var(--font-mono)"
+                          >
+                            {xLabel}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Right Side: Order Status Donut + Platform Health */}
+        <div className="space-y-6 xl:col-span-4">
+          {/* Order Status Donut */}
+          <Card className="border-border/80 bg-card/95">
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <BarChart3
+                  className="h-4 w-4 text-primary"
+                  aria-hidden="true"
+                />
+                <CardTitle className="text-lg">Tỷ lệ đơn thanh toán</CardTitle>
+              </div>
+              <CardDescription>
+                Phân bổ trạng thái trong {orderStatusCounts.total} giao dịch gần
+                nhất
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {loading ? (
+                <Skeleton className="h-44 w-full rounded-xl" />
+              ) : (
+                <div className="flex flex-col items-center gap-5 sm:flex-row xl:flex-col">
+                  {/* Donut SVG */}
+                  <div className="relative flex h-36 w-36 shrink-0 items-center justify-center">
+                    <svg
+                      viewBox="0 0 140 140"
+                      className="h-36 w-36 -rotate-90"
+                      role="img"
+                      aria-label={`Tỷ lệ đơn: ${orderStatusCounts.paid} đã thanh toán, ${orderStatusCounts.pending} chờ thanh toán, ${orderStatusCounts.expired} hết hạn`}
+                    >
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r={donutRadius}
+                        fill="none"
+                        stroke="var(--color-secondary)"
+                        strokeWidth="16"
+                      />
+                      {orderStatusCounts.total > 0 && (
+                        <>
+                          {paidLen > 0 && (
+                            <circle
+                              cx="70"
+                              cy="70"
+                              r={donutRadius}
+                              fill="none"
+                              stroke="#10b981"
+                              strokeWidth="16"
+                              strokeDasharray={`${paidLen} ${donutCircumference}`}
+                              strokeDashoffset={0}
+                            />
+                          )}
+                          {pendingLen > 0 && (
+                            <circle
+                              cx="70"
+                              cy="70"
+                              r={donutRadius}
+                              fill="none"
+                              stroke="#f59e0b"
+                              strokeWidth="16"
+                              strokeDasharray={`${pendingLen} ${donutCircumference}`}
+                              strokeDashoffset={-paidLen}
+                            />
+                          )}
+                          {expiredLen > 0 && (
+                            <circle
+                              cx="70"
+                              cy="70"
+                              r={donutRadius}
+                              fill="none"
+                              stroke="#94a3b8"
+                              strokeWidth="16"
+                              strokeDasharray={`${expiredLen} ${donutCircumference}`}
+                              strokeDashoffset={-(paidLen + pendingLen)}
+                            />
+                          )}
+                        </>
+                      )}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="font-mono text-2xl font-bold text-foreground tabular-nums">
+                        {orderStatusCounts.total}
+                      </span>
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Tổng đơn
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Accessible Legend */}
+                  <div className="w-full space-y-2.5 text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 rounded-full bg-emerald-500"
+                        />
+                        Đã thanh toán
+                      </span>
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
+                        {orderStatusCounts.paid} (
+                        {orderStatusCounts.total > 0
+                          ? Math.round(
+                              (orderStatusCounts.paid /
+                                orderStatusCounts.total) *
+                                100
+                            )
+                          : 0}
+                        %)
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 rounded-full bg-amber-500"
+                        />
+                        Chờ thanh toán
+                      </span>
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
+                        {orderStatusCounts.pending} (
+                        {orderStatusCounts.total > 0
+                          ? Math.round(
+                              (orderStatusCounts.pending /
+                                orderStatusCounts.total) *
+                                100
+                            )
+                          : 0}
+                        %)
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 rounded-full bg-slate-400"
+                        />
+                        Hết hạn
+                      </span>
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
+                        {orderStatusCounts.expired} (
+                        {orderStatusCounts.total > 0
+                          ? Math.round(
+                              (orderStatusCounts.expired /
+                                orderStatusCounts.total) *
+                                100
+                            )
+                          : 0}
+                        %)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Content & Moderation Health */}
+          <Card className="border-border/80 bg-card/95">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg">Sức khỏe cộng đồng</CardTitle>
+              <CardDescription>
+                Tỷ lệ bộ đề công khai &amp; trạng thái kiểm duyệt
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {loading || !summary ? (
+                <Skeleton className="h-28 w-full rounded-xl" />
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">
+                        Bộ đề công khai
+                      </span>
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
+                        {summary.publicDecks}/{summary.totalDecks} (
+                        {publicDeckRatio}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-primary to-ai transition-all"
+                        style={{ width: `${publicDeckRatio}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {summary.pendingReports > 0 ? (
+                    <div className="rounded-xl border border-warning-surface-foreground/25 bg-warning-surface p-3.5 space-y-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-warning-surface-foreground"
+                          aria-hidden="true"
+                        />
+                        <div className="text-sm">
+                          <p className="font-semibold text-warning-surface-foreground">
+                            Có {summary.pendingReports} báo cáo đang chờ xử lý
+                          </p>
+                          <p className="text-xs text-warning-surface-foreground/85">
+                            Kiểm tra sớm để đảm bảo chất lượng bộ đề công khai.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        asChild
+                        className="w-full bg-card"
+                      >
+                        <Link href="/dashboard/moderation">
+                          Mở hàng đợi kiểm duyệt
+                          <ArrowRight
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        </Link>
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-success-surface-foreground/20 bg-success-surface p-3.5 text-sm text-success-surface-foreground">
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="font-medium">
+                        Không có báo cáo vi phạm nào đang chờ xử lý.
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Recent VNPay Transactions Preview */}
+      <Card className="border-border/80 bg-card/95">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-lg">Giao dịch VNPay gần đây</CardTitle>
+            <CardDescription>
+              6 đơn nạp Credit mới nhất trên toàn hệ thống
+            </CardDescription>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/dashboard/orders">
+              Xem tất cả đơn
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="space-y-2.5">
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-12 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : orders.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              Chưa có giao dịch thanh toán nào trên hệ thống.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
+                    <th className="py-2.5 pr-4 font-semibold">Mã đơn</th>
+                    <th className="py-2.5 pr-4 font-semibold">Người dùng</th>
+                    <th className="py-2.5 pr-4 font-semibold">Credit</th>
+                    <th className="py-2.5 pr-4 font-semibold">Số tiền</th>
+                    <th className="py-2.5 pr-4 font-semibold">Trạng thái</th>
+                    <th className="py-2.5 font-semibold">Thời gian</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {orders.slice(0, 6).map((o) => (
+                    <tr
+                      key={o.id}
+                      className="transition-colors hover:bg-secondary/40"
+                    >
+                      <td className="py-3 pr-4 font-mono font-semibold text-foreground">
+                        {o.orderCode}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <p className="font-medium text-foreground">
+                          {o.userDisplayName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {o.userEmail}
+                        </p>
+                      </td>
+                      <td className="py-3 pr-4 font-mono tabular-nums text-foreground">
+                        +{o.creditsAdded}
+                      </td>
+                      <td className="py-3 pr-4 font-mono font-semibold tabular-nums text-foreground">
+                        {formatVnd(o.amountVnd)}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <Badge
+                          variant={
+                            o.status === "Paid"
+                              ? "success"
+                              : o.status === "Pending"
+                                ? "warning"
+                                : "secondary"
+                          }
+                        >
+                          {getOrderStatusLabel(o.status)}
+                        </Badge>
+                      </td>
+                      <td className="py-3 text-xs text-muted-foreground">
+                        {formatDateTime(o.paidAt ?? o.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

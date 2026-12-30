@@ -2,16 +2,19 @@ using DocuQuiz_BE.BLL.DTOs.AiQuiz;
 using DocuQuiz_BE.BLL.Exceptions;
 using DocuQuiz_BE.BLL.Services.Helpers;
 using DocuQuiz_BE.BLL.Services.Interfaces;
+using DocuQuiz_BE.Common;
 using DocuQuiz_BE.Extensions;
 using DocuQuiz_BE.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace DocuQuiz_BE.Controllers;
 
 [ApiController]
 [Route("api/ai-quiz")]
 [Authorize]
+[EnableRateLimiting(RateLimitPolicies.AiHeavy)]
 [Produces("application/json")]
 public class AiQuizController : ControllerBase
 {

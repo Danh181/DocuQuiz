@@ -16,6 +16,8 @@ public class AdminDashboardRepository : IAdminDashboardRepository
 
     public async Task<AdminDashboardStatsProjection> GetSummaryAsync(
         DateTime startOfTodayUtc,
+        DateTime startOfWeekUtc,
+        DateTime startOfMonthUtc,
         CancellationToken cancellationToken = default)
     {
         var totalUsers = await _context.Users.CountAsync(cancellationToken);
@@ -24,7 +26,6 @@ public class AdminDashboardRepository : IAdminDashboardRepository
 
         var totalDecks = await _context.Decks.CountAsync(cancellationToken);
         var publicDecks = await _context.Decks.CountAsync(d => d.IsPublic, cancellationToken);
-        var totalQuestions = await _context.Questions.CountAsync(cancellationToken);
 
         var pendingReports = await _context.DeckReports.CountAsync(
             r => r.Status == DeckReportStatus.Pending,
@@ -36,6 +37,12 @@ public class AdminDashboardRepository : IAdminDashboardRepository
         var revenueTodayVnd = await paidOrdersQuery
             .Where(p => p.PaidAt >= startOfTodayUtc)
             .SumAsync(p => (long?)p.AmountVnd, cancellationToken) ?? 0L;
+        var revenueThisWeekVnd = await paidOrdersQuery
+            .Where(p => p.PaidAt >= startOfWeekUtc)
+            .SumAsync(p => (long?)p.AmountVnd, cancellationToken) ?? 0L;
+        var revenueThisMonthVnd = await paidOrdersQuery
+            .Where(p => p.PaidAt >= startOfMonthUtc)
+            .SumAsync(p => (long?)p.AmountVnd, cancellationToken) ?? 0L;
         var totalCreditsSold = await paidOrdersQuery.SumAsync(p => (long?)p.CreditsAdded, cancellationToken) ?? 0L;
 
         return new AdminDashboardStatsProjection(
@@ -44,11 +51,25 @@ public class AdminDashboardRepository : IAdminDashboardRepository
             newUsersToday,
             totalDecks,
             publicDecks,
-            totalQuestions,
             pendingReports,
             totalPaidOrders,
             totalRevenueVnd,
             revenueTodayVnd,
+            revenueThisWeekVnd,
+            revenueThisMonthVnd,
             totalCreditsSold);
     }
+
+    public async Task<IReadOnlyList<PaidOrderRevenueRow>> GetPaidOrdersInRangeAsync(
+        DateTime fromUtc,
+        DateTime toUtcExclusive,
+        CancellationToken cancellationToken = default)
+        => await _context.PaymentOrders
+            .AsNoTracking()
+            .Where(p => p.Status == PaymentOrderStatus.Paid &&
+                        p.PaidAt.HasValue &&
+                        p.PaidAt.Value >= fromUtc &&
+                        p.PaidAt.Value < toUtcExclusive)
+            .Select(p => new PaidOrderRevenueRow(p.PaidAt!.Value, p.AmountVnd, p.CreditsAdded))
+            .ToListAsync(cancellationToken);
 }

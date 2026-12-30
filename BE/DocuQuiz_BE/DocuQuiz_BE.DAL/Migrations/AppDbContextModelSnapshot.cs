@@ -20,6 +20,7 @@ namespace DocuQuiz_BE.DAL.Migrations
                 .HasAnnotation("ProductVersion", "8.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "unaccent");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.CreditPackage", b =>
@@ -164,6 +165,33 @@ namespace DocuQuiz_BE.DAL.Migrations
                     b.ToTable("decks", (string)null);
                 });
 
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckBookmark", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DeckId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeckId");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("UserId", "DeckId")
+                        .IsUnique();
+
+                    b.ToTable("deck_bookmarks", (string)null);
+                });
+
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckRating", b =>
                 {
                     b.Property<Guid>("Id")
@@ -274,6 +302,95 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("document_caches", (string)null);
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.EmailOtp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("Email", "Purpose", "CreatedAt");
+
+                    b.ToTable("email_otps", (string)null);
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("LinkUrl")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("UserId", "IsRead", "CreatedAt");
+
+                    b.ToTable("notifications", (string)null);
                 });
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.PaymentOrder", b =>
@@ -417,6 +534,10 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<string>("GoogleId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<DateOnly>("LastFreeResetDate")
                         .HasColumnType("date");
 
@@ -426,7 +547,6 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .HasDefaultValue(0);
 
                     b.Property<string>("PasswordHash")
-                        .IsRequired()
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
@@ -447,6 +567,10 @@ namespace DocuQuiz_BE.DAL.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
+                    b.HasIndex("GoogleId")
+                        .IsUnique()
+                        .HasFilter("\"GoogleId\" IS NOT NULL");
+
                     b.HasIndex("Status");
 
                     b.ToTable("users", (string)null);
@@ -461,6 +585,25 @@ namespace DocuQuiz_BE.DAL.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckBookmark", b =>
+                {
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.Deck", "Deck")
+                        .WithMany("Bookmarks")
+                        .HasForeignKey("DeckId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.User", "User")
+                        .WithMany("Bookmarks")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Deck");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.DeckRating", b =>
@@ -508,6 +651,17 @@ namespace DocuQuiz_BE.DAL.Migrations
                     b.Navigation("ReviewedByAdmin");
                 });
 
+            modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.Notification", b =>
+                {
+                    b.HasOne("DocuQuiz_BE.DAL.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.PaymentOrder", b =>
                 {
                     b.HasOne("DocuQuiz_BE.DAL.Entities.User", "User")
@@ -543,6 +697,8 @@ namespace DocuQuiz_BE.DAL.Migrations
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.Deck", b =>
                 {
+                    b.Navigation("Bookmarks");
+
                     b.Navigation("Questions");
 
                     b.Navigation("Ratings");
@@ -552,6 +708,8 @@ namespace DocuQuiz_BE.DAL.Migrations
 
             modelBuilder.Entity("DocuQuiz_BE.DAL.Entities.User", b =>
                 {
+                    b.Navigation("Bookmarks");
+
                     b.Navigation("Decks");
 
                     b.Navigation("PaymentOrders");

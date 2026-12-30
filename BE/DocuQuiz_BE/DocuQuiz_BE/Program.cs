@@ -2,17 +2,27 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using DocuQuiz_BE.BLL;
 using DocuQuiz_BE.BLL.Options;
 using DocuQuiz_BE.BLL.Services.Interfaces;
+using DocuQuiz_BE.Common;
 using DocuQuiz_BE.Middlewares;
 using DocuQuiz_BE.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var renderPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(renderPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{renderPort}");
+}
 
 const string FrontendCorsPolicy = "FrontendCors";
 
@@ -123,11 +133,99 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
-if (allowedOrigins is null || allowedOrigins.Length == 0)
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    allowedOrigins = ["http://localhost:3000"];
-}
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+
+        var payload = new ApiErrorResponse(
+            StatusCodes.Status429TooManyRequests,
+            "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.");
+
+        await context.HttpContext.Response.WriteAsync(
+            JsonSerializer.Serialize(payload, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }),
+            cancellationToken);
+    };
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        if (HttpMethods.IsOptions(httpContext.Request.Method))
+        {
+            return RateLimitPartition.GetNoLimiter("cors-preflight");
+        }
+
+        var clientIp = ResolveClientIp(httpContext);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"global:{clientIp}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy(RateLimitPolicies.AuthStrict, httpContext =>
+    {
+        var clientIp = ResolveClientIp(httpContext);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"auth:{clientIp}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy(RateLimitPolicies.OtpSend, httpContext =>
+    {
+        var clientIp = ResolveClientIp(httpContext);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"otp:{clientIp}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy(RateLimitPolicies.AiHeavy, httpContext =>
+    {
+        var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var key = string.IsNullOrWhiteSpace(userId) ? $"ip:{ResolveClientIp(httpContext)}" : $"user:{userId}";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"ai:{key}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
+
+var allowedOrigins = ResolveAllowedOrigins(builder.Configuration);
 
 builder.Services.AddCors(options =>
 {
@@ -174,6 +272,8 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -181,14 +281,46 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+}
 
-app.UseHttpsRedirection();
+if (string.IsNullOrWhiteSpace(renderPort))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseCors(FrontendCorsPolicy);
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
 
 app.Run();
+
+static string ResolveClientIp(HttpContext httpContext)
+    => httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+static string[] ResolveAllowedOrigins(IConfiguration configuration)
+{
+    var origins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    if (origins.Length == 0)
+    {
+        var raw = configuration["Cors:AllowedOrigins"];
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            origins = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+    }
+
+    var normalized = origins
+        .Select(o => o.Trim().TrimEnd('/'))
+        .Where(o => !string.IsNullOrWhiteSpace(o))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    return normalized.Length > 0 ? normalized : ["http://localhost:3000"];
+}

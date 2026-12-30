@@ -23,4 +23,7 @@ public static class ClaimsPrincipalExtensions
 
         return Guid.TryParse(raw, out var id) && id != Guid.Empty ? id : null;
     }
+
+    public static bool IsAdmin(this ClaimsPrincipal principal)
+        => principal.IsInRole("Admin");
 }

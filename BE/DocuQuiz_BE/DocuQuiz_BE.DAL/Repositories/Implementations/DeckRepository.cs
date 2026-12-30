@@ -43,8 +43,9 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
         {
             var pattern = $"%{EscapeLikePattern(search.Trim())}%";
             query = query.Where(d =>
-                EF.Functions.ILike(d.Title, pattern, "\\") ||
-                (d.Description != null && EF.Functions.ILike(d.Description, pattern, "\\")));
+                EF.Functions.ILike(PostgresDbFunctions.Unaccent(d.Title), PostgresDbFunctions.Unaccent(pattern), "\\") ||
+                (d.Description != null && EF.Functions.ILike(PostgresDbFunctions.Unaccent(d.Description), PostgresDbFunctions.Unaccent(pattern), "\\")) ||
+                (d.SourceDocumentName != null && EF.Functions.ILike(PostgresDbFunctions.Unaccent(d.SourceDocumentName), PostgresDbFunctions.Unaccent(pattern), "\\")));
         }
 
         if (sourceType.HasValue)
@@ -89,8 +90,9 @@ public class DeckRepository : GenericRepository<Deck>, IDeckRepository
         {
             var pattern = $"%{EscapeLikePattern(search.Trim())}%";
             query = query.Where(d =>
-                EF.Functions.ILike(d.Title, pattern, "\\") ||
-                (d.Description != null && EF.Functions.ILike(d.Description, pattern, "\\")));
+                EF.Functions.ILike(PostgresDbFunctions.Unaccent(d.Title), PostgresDbFunctions.Unaccent(pattern), "\\") ||
+                (d.Description != null && EF.Functions.ILike(PostgresDbFunctions.Unaccent(d.Description), PostgresDbFunctions.Unaccent(pattern), "\\")) ||
+                (d.SourceDocumentName != null && EF.Functions.ILike(PostgresDbFunctions.Unaccent(d.SourceDocumentName), PostgresDbFunctions.Unaccent(pattern), "\\")));
         }
 
         if (sourceType.HasValue)

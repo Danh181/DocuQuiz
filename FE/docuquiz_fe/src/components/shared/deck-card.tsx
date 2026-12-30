@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  Bookmark,
   FileCheck2,
   FileText,
   Globe,
@@ -19,7 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { formatDate, getSourceTypeLabel } from "@/lib/utils";
+import { cn, formatDate, getSourceTypeLabel } from "@/lib/utils";
 import type { DeckSourceType, DeckSummaryResponse } from "@/types/api";
 
 function SourceTypeIcon({ type }: { type: DeckSourceType }) {
@@ -40,6 +41,8 @@ interface DeckCardProps {
   href: string;
   showVisibility?: boolean;
   actions?: React.ReactNode;
+  onToggleBookmark?: (deck: DeckSummaryResponse) => void;
+  bookmarkBusy?: boolean;
 }
 
 export function DeckCard({
@@ -47,6 +50,8 @@ export function DeckCard({
   href,
   showVisibility = false,
   actions,
+  onToggleBookmark,
+  bookmarkBusy = false,
 }: DeckCardProps) {
   return (
     <Card className="group flex h-full flex-col transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-md">
@@ -57,34 +62,63 @@ export function DeckCard({
             <span>{getSourceTypeLabel(deck.sourceType)}</span>
           </Badge>
 
-          {showVisibility ? (
-            <Badge variant={deck.isPublic ? "success" : "outline"}>
-              {deck.isPublic ? (
-                <>
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Công khai</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Riêng tư</span>
-                </>
-              )}
-            </Badge>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground font-mono tabular-nums">
-              <Star
-                className="h-4 w-4 fill-warning text-warning"
-                aria-hidden="true"
-              />
-              {deck.ratingCount > 0 ? deck.averageRating.toFixed(1) : "Mới"}
-              {deck.ratingCount > 0 && (
-                <span className="text-muted-foreground/80">
-                  ({deck.ratingCount})
-                </span>
-              )}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {showVisibility ? (
+              <Badge variant={deck.isPublic ? "success" : "outline"}>
+                {deck.isPublic ? (
+                  <>
+                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Công khai</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Riêng tư</span>
+                  </>
+                )}
+              </Badge>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground font-mono tabular-nums">
+                <Star
+                  className="h-4 w-4 fill-warning text-warning"
+                  aria-hidden="true"
+                />
+                {deck.ratingCount > 0 ? deck.averageRating.toFixed(1) : "Mới"}
+                {deck.ratingCount > 0 && (
+                  <span className="text-muted-foreground/80">
+                    ({deck.ratingCount})
+                  </span>
+                )}
+              </span>
+            )}
+
+            {onToggleBookmark && (
+              <button
+                type="button"
+                disabled={bookmarkBusy}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleBookmark(deck);
+                }}
+                aria-label={
+                  deck.isBookmarked ? "Bỏ lưu bộ đề" : "Lưu bộ đề yêu thích"
+                }
+                title={deck.isBookmarked ? "Bỏ lưu bộ đề" : "Lưu bộ đề"}
+                className={cn(
+                  "flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors disabled:opacity-50",
+                  deck.isBookmarked
+                    ? "border-primary/35 bg-primary/10 text-primary hover:bg-primary/15"
+                    : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-primary"
+                )}
+              >
+                <Bookmark
+                  className={cn("h-4 w-4", deck.isBookmarked && "fill-current")}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+          </div>
         </div>
 
         <Link

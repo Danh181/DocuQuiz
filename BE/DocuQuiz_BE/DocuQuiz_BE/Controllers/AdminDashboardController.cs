@@ -30,4 +30,17 @@ public class AdminDashboardController : ControllerBase
             "Lấy thống kê tổng quan hệ thống thành công.",
             summary));
     }
+
+    [HttpGet("revenue")]
+    [ProducesResponseType(typeof(ApiResponse<AdminRevenueReportResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<AdminRevenueReportResponse>>> GetRevenueReport(
+        [FromQuery] AdminRevenueQueryRequest query,
+        CancellationToken cancellationToken)
+    {
+        var report = await _dashboardService.GetRevenueReportAsync(query, cancellationToken);
+        return Ok(new ApiResponse<AdminRevenueReportResponse>(
+            StatusCodes.Status200OK,
+            "Lấy báo cáo doanh thu thành công.",
+            report));
+    }
 }

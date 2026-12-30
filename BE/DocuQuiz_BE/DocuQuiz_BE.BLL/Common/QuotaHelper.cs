@@ -34,14 +34,17 @@ public static class QuotaHelper
     public static bool HasAvailableQuota(User user)
         => GetDailyFreeRemaining(user) > 0 || user.PaidCredits > 0;
 
-    public static void RefreshIfNeeded(User user)
+    public static bool RefreshIfNeeded(User user)
     {
         var today = GetTodayVietnamDate();
         if (user.LastFreeResetDate < today)
         {
             user.DailyFreeUsed = 0;
             user.LastFreeResetDate = today;
+            return true;
         }
+
+        return false;
     }
 
     public static bool TryConsumeOneTurn(User user, out string consumedSource)

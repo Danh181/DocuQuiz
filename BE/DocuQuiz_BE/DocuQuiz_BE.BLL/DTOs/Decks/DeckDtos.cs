@@ -124,7 +124,8 @@ public sealed record DeckSummaryResponse(
     int QuestionCount,
     double AverageRating,
     int RatingCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool IsBookmarked = false);
 
 public sealed record DeckDetailResponse(
     Guid Id,
@@ -140,4 +141,5 @@ public sealed record DeckDetailResponse(
     double AverageRating,
     int RatingCount,
     DateTime CreatedAt,
-    IReadOnlyList<QuestionResponse> Questions);
+    IReadOnlyList<QuestionResponse> Questions,
+    bool IsBookmarked = false);

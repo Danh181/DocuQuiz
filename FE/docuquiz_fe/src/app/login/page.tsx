@@ -3,18 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpenCheck, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { toast } from "sonner";
-import { PageShell } from "@/components/layout/page-shell";
+import { AuthSplitShell } from "@/components/auth/auth-split-shell";
+import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
@@ -35,7 +29,7 @@ export default function LoginPage() {
 
   React.useEffect(() => {
     if (isAuthenticated) {
-      router.replace(isAdmin ? "/dashboard" : "/your-quiz");
+      router.replace(isAdmin ? "/dashboard" : "/");
     }
   }, [isAdmin, isAuthenticated, router]);
 
@@ -53,7 +47,7 @@ export default function LoginPage() {
     try {
       const profile = await login({ email: email.trim(), password });
       toast.success(`Chào mừng trở lại, ${profile.displayName}!`);
-      router.replace(profile.role === "Admin" ? "/dashboard" : "/your-quiz");
+      router.replace(profile.role === "Admin" ? "/dashboard" : "/");
     } catch (err) {
       if (err instanceof ApiError) {
         setFormError(err.message);
@@ -70,113 +64,137 @@ export default function LoginPage() {
   const passwordError = getFieldError(fieldErrors, "Password");
 
   return (
-    <PageShell>
-      <div className="mx-auto flex max-w-md flex-col justify-center px-4 py-12 sm:py-16">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
-            <BookOpenCheck className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Đăng nhập DocuQuiz
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Tiếp tục ôn luyện và tạo Quiz AI từ tài liệu của bạn.
-          </p>
+    <AuthSplitShell
+      activeTab="login"
+      heroEyebrow="AI Study Studio"
+      heroTitle={
+        <>
+          Học thông minh hơn.
+          <br />
+          Ôn thi hiệu quả cùng AI.
+        </>
+      }
+      heroSubtitle="Tải lên PDF, DOCX hay ảnh chụp bài giảng để tạo Quiz trắc nghiệm và Flashcard chỉ trong vài giây."
+    >
+      <div className="space-y-5">
+        {/* Top Social Login (Quizlet placement) */}
+        <GoogleSignInButton mode="signin" shape="pill" onError={setFormError} />
+
+        {/* Divider */}
+        <div className="relative py-1">
+          <div className="absolute inset-0 flex items-center">
+            <span className="w-full border-t border-border/80" />
+          </div>
+          <div className="relative flex justify-center text-xs font-medium">
+            <span className="bg-card px-3 text-muted-foreground">
+              hoặc bằng email
+            </span>
+          </div>
         </div>
 
-        <Card>
-          <CardHeader className="pb-4">
-            <CardTitle className="text-lg">Thông tin tài khoản</CardTitle>
-            <CardDescription>
-              Sử dụng email và mật khẩu đã đăng ký.
-            </CardDescription>
-          </CardHeader>
+        {/* Email Login Form */}
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive-surface px-4 py-3 text-sm text-destructive-surface-foreground"
+            >
+              {formError}
+            </div>
+          )}
 
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-              {formError && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-destructive/30 bg-destructive-surface px-3.5 py-2.5 text-sm text-destructive-surface-foreground"
-                >
-                  {formError}
-                </div>
-              )}
+          <div className="space-y-2">
+            <Label htmlFor="login-email" className="text-sm font-semibold">
+              Email
+            </Label>
+            <Input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              placeholder="sinhvien@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={Boolean(emailError)}
+              className="h-12 rounded-xl border-border/80 bg-secondary/45 px-4 focus-visible:bg-card"
+            />
+            {emailError && (
+              <p className="text-xs text-destructive">{emailError}</p>
+            )}
+          </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="login-email">Email</Label>
-                <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="sinhvien@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  aria-invalid={Boolean(emailError)}
-                />
-                {emailError && (
-                  <p className="text-xs text-destructive">{emailError}</p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="login-password">Mật khẩu</Label>
-                <div className="relative">
-                  <Input
-                    id="login-password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    placeholder="Nhập mật khẩu"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    aria-invalid={Boolean(passwordError)}
-                    className="pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-                {passwordError && (
-                  <p className="text-xs text-destructive">{passwordError}</p>
-                )}
-              </div>
-
-              <Button
-                type="submit"
-                className="w-full"
-                size="lg"
-                disabled={isSubmitting}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="login-password" className="text-sm font-semibold">
+                Mật khẩu
+              </Label>
+              <Link
+                href={
+                  email.trim()
+                    ? `/forgot-password?email=${encodeURIComponent(
+                        email.trim()
+                      )}`
+                    : "/forgot-password"
+                }
+                className="text-xs font-semibold text-primary hover:underline"
               >
-                {isSubmitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Quên mật khẩu?
+              </Link>
+            </div>
+            <div className="relative">
+              <Input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                placeholder="Nhập mật khẩu của bạn"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                aria-invalid={Boolean(passwordError)}
+                className="h-12 rounded-xl border-border/80 bg-secondary/45 px-4 pr-11 focus-visible:bg-card"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
                 ) : (
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
+                  <Eye className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>{isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}</span>
-              </Button>
+              </button>
+            </div>
+            {passwordError && (
+              <p className="text-xs text-destructive">{passwordError}</p>
+            )}
+          </div>
 
-              <p className="pt-2 text-center text-sm text-muted-foreground">
-                Chưa có tài khoản?{" "}
-                <Link
-                  href="/register"
-                  className="font-medium text-primary hover:underline"
-                >
-                  Đăng ký miễn phí
-                </Link>
-              </p>
-            </form>
-          </CardContent>
-        </Card>
+          <div className="space-y-3 pt-2">
+            <Button
+              type="submit"
+              className="h-12 w-full rounded-full text-[15px] font-semibold shadow-sm"
+              size="lg"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>{isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 w-full rounded-full border-border/90 bg-secondary/35 text-sm font-semibold text-foreground hover:bg-secondary/70"
+              asChild
+            >
+              <Link href="/register">Chưa có tài khoản? Đăng ký miễn phí</Link>
+            </Button>
+          </div>
+        </form>
       </div>
-    </PageShell>
+    </AuthSplitShell>
   );
 }

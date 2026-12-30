@@ -26,6 +26,9 @@ public static class DependencyInjection
         services.AddScoped<IDeckRatingRepository, DeckRatingRepository>();
         services.AddScoped<ICreditPackageRepository, CreditPackageRepository>();
         services.AddScoped<IAdminDashboardRepository, AdminDashboardRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<IEmailOtpRepository, EmailOtpRepository>();
+        services.AddScoped<IDeckBookmarkRepository, DeckBookmarkRepository>();
 
         return services;
     }

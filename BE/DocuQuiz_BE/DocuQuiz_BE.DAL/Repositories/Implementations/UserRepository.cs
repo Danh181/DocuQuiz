@@ -14,8 +14,23 @@ public class UserRepository : GenericRepository<User>, IUserRepository
     public Task<User?> GetByEmailAsync(string normalizedEmail, CancellationToken cancellationToken = default)
         => DbSet.FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
 
+    public Task<User?> GetByGoogleIdAsync(string googleId, CancellationToken cancellationToken = default)
+        => DbSet.FirstOrDefaultAsync(u => u.GoogleId == googleId, cancellationToken);
+
     public Task<bool> ExistsByEmailAsync(string normalizedEmail, CancellationToken cancellationToken = default)
         => DbSet.AnyAsync(u => u.Email == normalizedEmail, cancellationToken);
+
+    public Task<int> AddPaidCreditsAtomicallyAsync(Guid userId, int creditsToAdd, CancellationToken cancellationToken = default)
+        => DbSet.Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(u => u.PaidCredits, u => u.PaidCredits + creditsToAdd),
+                cancellationToken);
+
+    public Task<int> GetPaidCreditsNoTrackingAsync(Guid userId, CancellationToken cancellationToken = default)
+        => DbSet.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.PaidCredits)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public Task<AdminUserProjection?> GetAdminDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
         => DbSet.AsNoTracking()
@@ -41,7 +56,7 @@ public class UserRepository : GenericRepository<User>, IUserRepository
             var pattern = $"%{EscapeLikePattern(search.Trim())}%";
             query = query.Where(u =>
                 EF.Functions.ILike(u.Email, pattern, "\\") ||
-                EF.Functions.ILike(u.DisplayName, pattern, "\\"));
+                EF.Functions.ILike(PostgresDbFunctions.Unaccent(u.DisplayName), PostgresDbFunctions.Unaccent(pattern), "\\"));
         }
 
         if (role.HasValue)

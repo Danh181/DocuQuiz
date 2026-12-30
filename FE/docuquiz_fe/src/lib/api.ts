@@ -224,6 +224,9 @@ async function refreshAccessToken(): Promise<string | null> {
 const AUTH_NO_REFRESH_PATHS = [
   "/api/auth/login",
   "/api/auth/register",
+  "/api/auth/google",
+  "/api/auth/forgot-password",
+  "/api/auth/reset-password",
   "/api/auth/refresh",
 ];
 
@@ -330,9 +333,22 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const errorPayload = await parseJsonSafe<ApiErrorPayload>(response);
+    let message =
+      errorPayload?.message ?? `Yêu cầu thất bại (HTTP ${response.status}).`;
+
+    if (response.status === 429) {
+      const retryAfterHeader = response.headers.get("Retry-After");
+      const retrySeconds = retryAfterHeader
+        ? Number.parseInt(retryAfterHeader, 10)
+        : Number.NaN;
+      if (Number.isFinite(retrySeconds) && retrySeconds > 0) {
+        message = `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retrySeconds} giây.`;
+      }
+    }
+
     throw new ApiError(
       errorPayload?.statusCode ?? response.status,
-      errorPayload?.message ?? `Yêu cầu thất bại (HTTP ${response.status}).`,
+      message,
       errorPayload?.errors
     );
   }

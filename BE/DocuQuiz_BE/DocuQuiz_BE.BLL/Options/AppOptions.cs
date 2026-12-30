@@ -31,3 +31,35 @@ public sealed class VnPayOptions
     public string Locale { get; set; } = "vn";
     public string OrderType { get; set; } = "other";
 }
+
+public sealed class GoogleAuthOptions
+{
+    public const string SectionName = "GoogleAuth";
+    public string ClientId { get; set; } = string.Empty;
+}
+
+public sealed class SmtpOptions
+{
+    public const string SectionName = "Smtp";
+    public string Host { get; set; } = "smtp.gmail.com";
+    public int Port { get; set; } = 587;
+    public bool UseSsl { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string SenderEmail { get; set; } = string.Empty;
+    public string SenderName { get; set; } = "DocuQuiz";
+}
+
+public sealed class BrevoOptions
+{
+    public const string SectionName = "Brevo";
+    public string ApiKey { get; set; } = string.Empty;
+    public string SenderEmail { get; set; } = string.Empty;
+    public string SenderName { get; set; } = "DocuQuiz";
+}
+
+public sealed class ModerationOptions
+{
+    public const string SectionName = "Moderation";
+    public int AutoHideReportThreshold { get; set; } = 5;
+}

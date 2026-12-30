@@ -8,6 +8,7 @@ public interface IPaymentOrderRepository : IGenericRepository<PaymentOrder>
     Task<PaymentOrder?> GetByOrderCodeAsync(string orderCode, CancellationToken cancellationToken = default);
     Task<bool> OrderCodeExistsAsync(string orderCode, CancellationToken cancellationToken = default);
     Task<int> ExpirePendingOrdersBeforeAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default);
+    Task<bool> TryMarkAsPaidAsync(Guid orderId, DateTime paidAtUtc, CancellationToken cancellationToken = default);
     Task<(IReadOnlyList<PaymentOrder> Items, int TotalCount)> GetPagedByUserIdAsync(
         Guid userId,
         int page,
