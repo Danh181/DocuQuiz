@@ -266,12 +266,12 @@ function ForgotPasswordContent() {
               inputMode="numeric"
               maxLength={6}
               autoComplete="one-time-code"
-              placeholder="000000"
+              placeholder="Nhập mã OTP"
               value={otpCode}
               onChange={(e) =>
                 setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
               }
-              className="h-12 rounded-xl border-border/80 bg-secondary/45 text-center font-mono text-lg font-bold tracking-[0.35em] focus-visible:bg-card"
+              className="h-12 rounded-xl border-border/80 bg-secondary/45 px-4 focus-visible:bg-card"
             />
             {getFieldError(fieldErrors, "OtpCode") && (
               <p className="text-xs text-destructive">

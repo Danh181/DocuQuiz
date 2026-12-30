@@ -265,13 +265,13 @@ export default function RegisterPage() {
               inputMode="numeric"
               maxLength={6}
               autoComplete="one-time-code"
-              placeholder="Nhập 6 chữ số từ email"
+              placeholder="Nhập mã OTP"
               value={otpCode}
               onChange={(e) =>
                 setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
               }
               aria-invalid={Boolean(otpError)}
-              className="h-11 rounded-xl border-border/80 bg-secondary/45 text-center font-mono text-base font-semibold tracking-[0.3em] focus-visible:bg-card"
+              className="h-11 rounded-xl border-border/80 bg-secondary/45 px-4 focus-visible:bg-card"
             />
             {otpError && <p className="text-xs text-destructive">{otpError}</p>}
           </div>
