@@ -4,7 +4,6 @@ namespace DocuQuiz_BE.BLL.Services.Interfaces;
 
 public interface IAuthService
 {
-    Task SendRegisterOtpAsync(SendOtpRequest request, CancellationToken cancellationToken = default);
     Task<UserProfileResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default);
     Task<AuthResponse> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken cancellationToken = default);

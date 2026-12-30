@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using DocuQuiz_BE.BLL.Exceptions;
 using DocuQuiz_BE.BLL.Options;
 using DocuQuiz_BE.BLL.Services.Interfaces;
@@ -14,21 +15,25 @@ namespace DocuQuiz_BE.BLL.Services.Implementations;
 public class SmtpEmailService : IEmailService
 {
     public const string BrevoHttpClientName = "BrevoEmailClient";
+    public const string GasHttpClientName = "GoogleAppsScriptEmailClient";
     private const string BrevoEndpoint = "https://api.brevo.com/v3/smtp/email";
 
     private readonly SmtpOptions _smtpOptions;
     private readonly BrevoOptions _brevoOptions;
+    private readonly GoogleAppsScriptOptions _gasOptions;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<SmtpEmailService> _logger;
 
     public SmtpEmailService(
         IOptions<SmtpOptions> smtpOptions,
         IOptions<BrevoOptions> brevoOptions,
+        IOptions<GoogleAppsScriptOptions> gasOptions,
         IHttpClientFactory httpClientFactory,
         ILogger<SmtpEmailService> logger)
     {
         _smtpOptions = smtpOptions.Value;
         _brevoOptions = brevoOptions.Value;
+        _gasOptions = gasOptions.Value;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
@@ -42,6 +47,12 @@ public class SmtpEmailService : IEmailService
     {
         var (subject, textBody, htmlBody) = BuildOtpEmailContent(otpCode, purpose, expireMinutes);
 
+        if (!string.IsNullOrWhiteSpace(_gasOptions.WebhookUrl))
+        {
+            await SendViaGoogleAppsScriptAsync(toEmail, subject, textBody, htmlBody, cancellationToken);
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(_brevoOptions.ApiKey))
         {
             await SendViaBrevoHttpAsync(toEmail, subject, textBody, htmlBody, cancellationToken);
@@ -50,6 +61,87 @@ public class SmtpEmailService : IEmailService
 
         await SendViaSmtpAsync(toEmail, subject, textBody, htmlBody, cancellationToken);
     }
+
+    private async Task SendViaGoogleAppsScriptAsync(
+        string toEmail,
+        string subject,
+        string textBody,
+        string htmlBody,
+        CancellationToken cancellationToken)
+    {
+        var webhookUrl = _gasOptions.WebhookUrl.Trim();
+        if (!Uri.TryCreate(webhookUrl, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            throw new ExternalServiceException("Cấu hình GoogleAppsScript:WebhookUrl không hợp lệ.");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["to"] = toEmail,
+            ["subject"] = subject,
+            ["text"] = textBody,
+            ["html"] = htmlBody
+        };
+
+        if (!string.IsNullOrWhiteSpace(_gasOptions.Secret))
+        {
+            payload["secret"] = _gasOptions.Secret.Trim();
+        }
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient(GasHttpClientName);
+            client.Timeout = TimeSpan.FromSeconds(20);
+
+            using var response = await client.PostAsJsonAsync(uri, payload, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError("Google Apps Script email webhook returned HTTP {StatusCode}: {Body}", (int)response.StatusCode, Truncate(body, 300));
+                throw new ExternalServiceException("Không thể gửi email mã OTP lúc này. Vui lòng thử lại sau.");
+            }
+
+            if (!IsGoogleAppsScriptOkResponse(body))
+            {
+                _logger.LogError("Google Apps Script email webhook returned unexpected response: {Body}", Truncate(body, 300));
+                throw new ExternalServiceException("Dịch vụ gửi email Google Apps Script chưa phản hồi hợp lệ. Vui lòng kiểm tra lại cấu hình triển khai Web App (Who has access: Anyone).");
+            }
+        }
+        catch (Exception ex) when (ex is not AppException and not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Failed to send OTP email to {Email} via Google Apps Script webhook", toEmail);
+            throw new ExternalServiceException("Không thể gửi email mã OTP lúc này. Vui lòng thử lại sau.");
+        }
+    }
+
+    private static bool IsGoogleAppsScriptOkResponse(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("ok", out var okProp))
+            {
+                return okProp.ValueKind == JsonValueKind.True;
+            }
+        }
+        catch
+        {
+            // Non-JSON response (e.g., Google sign-in HTML page or Apps Script exception page)
+        }
+
+        return false;
+    }
+
+    private static string Truncate(string value, int maxLength)
+        => string.IsNullOrEmpty(value) || value.Length <= maxLength ? value : value[..maxLength];
 
     private async Task SendViaBrevoHttpAsync(
         string toEmail,
@@ -120,7 +212,7 @@ public class SmtpEmailService : IEmailService
             string.IsNullOrWhiteSpace(_smtpOptions.Username) ||
             string.IsNullOrWhiteSpace(_smtpOptions.Password))
         {
-            throw new ExternalServiceException("Hệ thống chưa cấu hình Gmail SMTP. Vui lòng kiểm tra cấu hình Smtp trong appsettings.json.");
+            throw new ExternalServiceException("Hệ thống chưa cấu hình dịch vụ gửi email (GoogleAppsScript, Brevo hoặc Smtp).");
         }
 
         var senderEmail = string.IsNullOrWhiteSpace(_smtpOptions.SenderEmail)

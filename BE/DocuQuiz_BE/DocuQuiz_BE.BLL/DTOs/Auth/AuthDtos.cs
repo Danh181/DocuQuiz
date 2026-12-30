@@ -37,10 +37,6 @@ public sealed class RegisterRequest
     [Required(ErrorMessage = "Tên hiển thị là bắt buộc.")]
     [StringLength(150, MinimumLength = 2, ErrorMessage = "Tên hiển thị phải từ 2 đến 150 ký tự.")]
     public string DisplayName { get; set; } = string.Empty;
-
-    [Required(ErrorMessage = "Mã OTP xác thực email là bắt buộc.")]
-    [RegularExpression(@"^\d{6}$", ErrorMessage = "Mã OTP phải gồm đúng 6 chữ số.")]
-    public string OtpCode { get; set; } = string.Empty;
 }
 
 public sealed class LoginRequest

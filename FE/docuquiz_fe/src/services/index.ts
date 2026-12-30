@@ -54,11 +54,6 @@ import type {
 } from "@/types/api";
 
 export const authService = {
-  sendRegisterOtp: (body: SendOtpRequest) =>
-    api.post<ApiResponse>("/api/auth/register/send-otp", body, {
-      skipAuth: true,
-    }),
-
   register: (body: RegisterRequest) =>
     api.post<ApiResponse>("/api/auth/register", body, { skipAuth: true }),
 

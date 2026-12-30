@@ -50,19 +50,6 @@ public class AuthService : IAuthService
         _jwtOptions = jwtOptions.Value;
     }
 
-    public async Task SendRegisterOtpAsync(SendOtpRequest request, CancellationToken cancellationToken = default)
-    {
-        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-
-        if (await _userRepository.ExistsByEmailAsync(normalizedEmail, cancellationToken))
-        {
-            throw new ConflictException("Email này đã được đăng ký.");
-        }
-
-        await EnforceOtpCooldownAsync(normalizedEmail, EmailOtpPurpose.Register, cancellationToken);
-        await IssueAndSendOtpAsync(normalizedEmail, EmailOtpPurpose.Register, cancellationToken);
-    }
-
     public async Task<UserProfileResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
@@ -78,8 +65,6 @@ public class AuthService : IAuthService
             throw new ConflictException("Email này đã được đăng ký.");
         }
 
-        var otp = await VerifyOtpOrThrowAsync(normalizedEmail, EmailOtpPurpose.Register, request.OtpCode, cancellationToken);
-
         var user = new User
         {
             Id = Guid.NewGuid(),
@@ -94,13 +79,8 @@ public class AuthService : IAuthService
             CreatedAt = DateTime.UtcNow
         };
 
-        await _unitOfWork.ExecuteInTransactionAsync(async ct =>
-        {
-            otp.ConsumedAtUtc = DateTime.UtcNow;
-            _emailOtpRepository.Update(otp);
-            await _userRepository.AddAsync(user, ct);
-            await _unitOfWork.SaveChangesAsync(ct);
-        }, cancellationToken);
+        await _userRepository.AddAsync(user, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return EntityMapper.ToProfileResponse(user);
     }

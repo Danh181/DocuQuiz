@@ -58,6 +58,13 @@ public sealed class BrevoOptions
     public string SenderName { get; set; } = "DocuQuiz";
 }
 
+public sealed class GoogleAppsScriptOptions
+{
+    public const string SectionName = "GoogleAppsScript";
+    public string WebhookUrl { get; set; } = string.Empty;
+    public string Secret { get; set; } = string.Empty;
+}
+
 public sealed class ModerationOptions
 {
     public const string SectionName = "Moderation";

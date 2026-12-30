@@ -22,10 +22,12 @@ public static class DependencyInjection
         services.Configure<GoogleAuthOptions>(configuration.GetSection(GoogleAuthOptions.SectionName));
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.Configure<BrevoOptions>(configuration.GetSection(BrevoOptions.SectionName));
+        services.Configure<GoogleAppsScriptOptions>(configuration.GetSection(GoogleAppsScriptOptions.SectionName));
         services.Configure<ModerationOptions>(configuration.GetSection(ModerationOptions.SectionName));
 
         services.AddHttpClient(GeminiApiClient.HttpClientName);
         services.AddHttpClient(SmtpEmailService.BrevoHttpClientName);
+        services.AddHttpClient(SmtpEmailService.GasHttpClientName);
 
         var isConfigured = !string.IsNullOrWhiteSpace(connectionString);
         services.AddScoped<IHealthService>(sp =>

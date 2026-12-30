@@ -21,20 +21,6 @@ public class AuthController : ControllerBase
         _authService = authService;
     }
 
-    [HttpPost("register/send-otp")]
-    [AllowAnonymous]
-    [EnableRateLimiting(RateLimitPolicies.OtpSend)]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
-    public async Task<ActionResult<ApiResponse>> SendRegisterOtp(
-        [FromBody] SendOtpRequest request,
-        CancellationToken cancellationToken)
-    {
-        await _authService.SendRegisterOtpAsync(request, cancellationToken);
-        return Ok(new ApiResponse(
-            StatusCodes.Status200OK,
-            "Mã OTP xác thực đã được gửi đến email của bạn. Mã có hiệu lực trong 5 phút."));
-    }
-
     [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
