@@ -88,7 +88,7 @@ export function GoogleSignInButton({
   const { resolvedTheme } = useTheme();
   const { googleLogin } = useAuth();
 
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim() || "";
+  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || "";
   const buttonRef = React.useRef<HTMLDivElement>(null);
   const onErrorRef = React.useRef(onError);
   const [submitting, setSubmitting] = React.useState(false);
@@ -160,7 +160,7 @@ export function GoogleSignInButton({
   if (!clientId) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-secondary/40 px-3.5 py-2.5 text-center text-xs text-muted-foreground">
-        Đăng nhập Google chưa được cấu hình (<code>GOOGLE_CLIENT_ID</code>).
+        Đăng nhập Google chưa được cấu hình (<code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>).
       </div>
     );
   }

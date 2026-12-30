@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV !== "production";
 
 function resolveApiOrigin(): string {
-  const raw = process.env.API_URL?.trim();
+  const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (!raw) return "https://localhost:7167";
   try {
     return new URL(raw).origin;

@@ -106,7 +106,7 @@ function notifyAuthFailure(): void {
 }
 
 export function getApiBaseUrl(): string {
-  const raw = process.env.API_URL?.trim();
+  const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (!raw) {
     return "https://localhost:7167";
   }
